@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (C) 2026 Wilson Ying <wilson@exynos-theseus.org>
+#
+# Exynos Theseus: proprietary files for the Galaxy S II (GT-I9100), from the user's own stock firmware
+# (the "linux/" set: the file names mainline brcmfmac and btbcm load, for the Semco Wi-Fi module).
+# <path in the extraction output>:<path under vendor/samsung/i9100/proprietary>
+linux/brcm/brcmfmac4330-sdio.bin:vendor/firmware/brcm/brcmfmac4330-sdio.bin
+linux/brcm/brcmfmac4330-sdio.samsung,i9100.txt:vendor/firmware/brcm/brcmfmac4330-sdio.samsung,i9100.txt
+linux/brcm/BCM4330B1.hcd:vendor/firmware/brcm/BCM4330B1.hcd

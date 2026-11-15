@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (C) 2026 Wilson Ying <wilson@exynos-theseus.org>
+#
+# Exynos Theseus: the internal eMMC while Android runs from the microSD card
+type theseus_emmc_block_device, dev_type;
+
+# With SELinux enforcing: forbid every write.  Not enabled yet because the base policy grants some
+# domains access to all dev_type block devices, and a conflicting neverallow would break the build.
+# Until then: the kernel blocks erase/discard (theseus-mmc), and ueventd
+# makes the nodes 0600 root.
+# neverallow * theseus_emmc_block_device:blk_file { write append };

@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (C) 2026 Wilson Ying <wilson@exynos-theseus.org>
+#
+# Exynos Theseus: Galaxy S II (GT-I9100) vendor init
+import /vendor/etc/init/hw/init.i9100.usb.rc
+
+on early-init
+    # Second-stage kernel modules (/vendor/lib/modules/modules.load, generated from
+    # BOARD_VENDOR_KERNEL_MODULES_LOAD).  brcmfmac-wcc is in the list on purpose: the kernel cannot
+    # request_module() it (STATIC_USERMODEHELPER).
+    exec u:r:vendor_modprobe:s0 -- /vendor/bin/modprobe -a -d /vendor/lib/modules --all=/vendor/lib/modules/modules.load
+
+on init
+    # 2 cores, 1 GB RAM
+    write /proc/sys/vm/page-cluster 0
+
+on fs
+    mount_all /vendor/etc/fstab.i9100 --early
+
+on late-fs
+    mount_all /vendor/etc/fstab.i9100 --late
+
+on post-fs-data
+    mkdir /data/vendor 0771 root root
+
+on boot
+    # zram (fstab: zramsize=50%)
+    swapon_all /vendor/etc/fstab.i9100

@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (C) 2026 Wilson Ying <wilson@exynos-theseus.org>
+#
+# Exynos Theseus: the internal eMMC is off limits for Android while it runs from the microSD card
+# (eMMC brick bug).  The kernel also refuses erase/discard on it.
+/dev/block/mmcblk0              0600   root       root
+/dev/block/mmcblk0p*            0600   root       root
+/dev/block/mmcblk0boot*         0600   root       root
+/dev/block/mmcblk0rpmb          0600   root       root

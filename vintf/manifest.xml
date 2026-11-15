@@ -1,0 +1,7 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- Copyright (C) 2026 Wilson Ying <wilson@exynos-theseus.org> -->
+<!-- Exynos Theseus: Galaxy S II device manifest (the HALs add their own VINTF fragments).
+     target-level: the Android 17 FCM level; confirm against
+     hardware/interfaces/compatibility_matrices/ on the build machine. -->
+<manifest version="8.0" type="device" target-level="202604">
+</manifest>

@@ -1,0 +1,12 @@
+Exynos Theseus: licensing
+
+Copyright (C) 2026 Wilson Ying <wilson@exynos-theseus.org>
+
+Each file written for Exynos Theseus states its license with an SPDX-License-Identifier line
+where the file format allows it. Files without one follow the rules below.
+
+- Device tree (makefiles, init scripts, fstab, sepolicy, VINTF, scripts, configuration):
+  Apache-2.0, see LICENSES/Apache-2.0.txt
+
+Not covered: proprietary files. proprietary-files.txt only lists them; extract-files.sh copies
+them from the user's own stock firmware into the vendor repository.

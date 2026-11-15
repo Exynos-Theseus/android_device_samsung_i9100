@@ -1,0 +1,81 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (C) 2026 Wilson Ying <wilson@exynos-theseus.org>
+#
+# Exynos Theseus: Galaxy S II (GT-I9100) device configuration (LineageOS 24.0)
+
+PRODUCT_USE_DYNAMIC_PARTITIONS := true
+
+THESEUS_KERNEL_DIR ?= device/samsung/i9100-kernel
+
+# ---------------------------------------------------------------- proprietary files (vendor/samsung/i9100)
+$(call inherit-product, vendor/samsung/i9100/i9100-vendor.mk)
+
+# ---------------------------------------------------------------- kernel
+# TARGET_PREBUILT_KERNEL in BoardConfig.mk (Lineage's kernel.mk installs it)
+
+# ---------------------------------------------------------------- first-stage mount, init
+# Android 17 reads the first-stage fstab only from the ramdisk; with boot header v4 it
+# lives in the vendor ramdisk.  The same file is installed on /vendor for second stage.
+PRODUCT_COPY_FILES += \
+    device/samsung/i9100/rootdir/etc/fstab.i9100:$(TARGET_COPY_OUT_VENDOR_RAMDISK)/first_stage_ramdisk/fstab.i9100 \
+    device/samsung/i9100/rootdir/etc/fstab.i9100:$(TARGET_COPY_OUT_VENDOR)/etc/fstab.i9100 \
+    device/samsung/i9100/rootdir/etc/init.i9100.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/hw/init.i9100.rc \
+    device/samsung/i9100/rootdir/etc/init.i9100.usb.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/hw/init.i9100.usb.rc \
+    device/samsung/i9100/rootdir/etc/ueventd.i9100.rc:$(TARGET_COPY_OUT_VENDOR)/etc/ueventd.rc
+
+# modprobe for the second-stage module list (init.i9100.rc)
+PRODUCT_PACKAGES += \
+    toybox_vendor
+
+# ---------------------------------------------------------------- KeyMint, Gatekeeper (software)
+# keystore2 is a critical service and requires a TRUSTED_ENVIRONMENT KeyMint (IKeyMintDevice/default):
+# without one it panics, and four crashes before boot completes make init reboot
+# ("critical process 'keystore2' exited 4 times").  The i9100 has no usable TEE,
+# so use AOSP's software implementations, the same APEXes Cuttlefish ships.  Keys are not
+# hardware-protected (acceptable for this project; not CDD-compliant).
+# Their file_contexts use the standard hal_keymint_default / hal_gatekeeper_default types.
+PRODUCT_PACKAGES += \
+    com.android.hardware.keymint.rust_nonsecure \
+    com.android.hardware.gatekeeper.nonsecure
+
+# ---------------------------------------------------------------- memory (1 GB RAM)
+# 1 GB dalvik heap template (heapgrowthlimit 96m, heapsize 256m)
+$(call inherit-product, frameworks/native/build/phone-xhdpi-1024-dalvik-heap.mk)
+PRODUCT_VENDOR_PROPERTIES += \
+    ro.config.low_ram=true \
+    dalvik.vm.dex2oat-threads=2 \
+    dalvik.vm.boot-dex2oat-threads=2
+
+# Compile everything at build time: first boot must not spend an hour in dex2oat on /data
+# (userdata is on the microSD card)
+WITH_DEXPREOPT := true
+DONT_DEXPREOPT_PREBUILTS := false
+
+# ---------------------------------------------------------------- display
+# 480x800, 4.3 inch (about 217 dpi -> hdpi)
+PRODUCT_AAPT_CONFIG := normal
+PRODUCT_AAPT_PREF_CONFIG := hdpi
+PRODUCT_VENDOR_PROPERTIES += \
+    ro.sf.lcd_density=240
+
+# No graphics stack yet (SurfaceFlinger is expected to fail; adb works).  Candidates:
+#   - Mesa softpipe/llvmpipe + minigbm + drm_hwcomposer (exynos-drm KMS), later lima
+#   - ANGLE + SwiftShader (vulkan.pastel), in the AOSP tree, arm32 runtime untested
+
+# ---------------------------------------------------------------- USB (adb over configfs)
+PRODUCT_VENDOR_PROPERTIES += \
+    sys.usb.controller=12480000.usb \
+    sys.usb.configfs=1 \
+    persist.sys.usb.config=adb
+
+# ---------------------------------------------------------------- shipping API level
+# Not set yet: ro.product.first_api_level changes what Android enforces (encryption, VSR).
+# Unset, build/make/core/product_config.mk defaults PRODUCT_SHIPPING_API_LEVEL to 10000 (the
+# build has ro.product.first_api_level=10000).
+
+# Build-time kernel VINTF check: off.  The check extracts the config from the kernel image with
+# build/make/tools/extract_kernel.py, which only gets lz4 from the build; the Theseus zImage is
+# XZ-compressed and xz is not an allowed host tool, so the extraction fails ("Cannot extract
+# kernel configs").  The kernel's Android requirements are checked when the kernel is built
+# instead.
+PRODUCT_OTA_ENFORCE_VINTF_KERNEL_REQUIREMENTS := false

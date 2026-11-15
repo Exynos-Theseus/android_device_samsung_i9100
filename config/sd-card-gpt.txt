@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (C) 2026 Wilson Ying <wilson@exynos-theseus.org>
+#
+# Exynos Theseus: partitions to add to the 32 GB microSD card for Android 17
+# (the planned eMMC layout uses the same names and sizes)
+#
+# The card currently holds pmOS in MBR partitions 1 (FAT /boot, U-Boot reads extlinux.conf here)
+# and 2 (ext4 rootfs).  Plan: back up the card, convert the
+# partition table to GPT keeping partitions 1 and 2 where they are, then add:
+#
+# name        size      content
+# vbmeta      1 MiB     (unused while AVB is off; created now so the layout matches the eMMC draft)
+# misc        1 MiB     zeros (bootloader control block)
+# metadata    16 MiB    ext4, formatted by fs_mgr on first boot
+# super       4096 MiB  super.img (raw, lpmake): system, system_ext, product, vendor, odm (EROFS)
+# userdata    8192 MiB  ext4, formatted by fs_mgr on first boot (kept small for the card's FTL)
+#
+# boot / vendor_boot / dtbo are not needed yet: the kernel, ramdisks and DTB are loaded by
+# U-Boot from the FAT partition through extlinux.conf.
