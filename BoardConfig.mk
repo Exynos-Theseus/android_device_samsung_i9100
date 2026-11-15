@@ -4,7 +4,8 @@
 # Exynos Theseus: Samsung Galaxy S II (GT-I9100), Exynos 4210 (2x Cortex-A9), LineageOS 24.0 (Android 17)
 #
 # Boots from the microSD card: first-stage init mounts super from the card.  No AVB, no FBE,
-# SELinux permissive, no recovery image yet, no graphics stack yet.
+# SELinux permissive, no recovery image yet.  Graphics: Mesa lima (GPU) + drm_hwcomposer + minigbm
+# (see the graphics section).
 # Kernel: the source is synced to kernel/samsung/i9100 (android_kernel_samsung_i9100) as Lineage
 # expects, but the build uses a prebuilt zImage with its modules and DTBs (THESEUS_KERNEL_DIR),
 # built reproducibly from that source outside the Android build: that
@@ -123,3 +124,15 @@ BOARD_AVB_ENABLE := false
 # ---------------------------------------------------------------- SELinux, VINTF
 BOARD_VENDOR_SEPOLICY_DIRS += $(DEVICE_PATH)/sepolicy/vendor
 DEVICE_MANIFEST_FILE += $(DEVICE_PATH)/vintf/manifest.xml
+
+# ---------------------------------------------------------------- graphics: Mesa lima
+# Upstream Mesa (external/mesa, pinned in the Theseus local manifest) built by its own
+# android/Android.mk: meson with AOSP's clang, the path AOSP allowlists for Android.mk.
+# The build host needs meson >= 1.4 and the Python mako module.
+#   lima:     the Mali-400 MP4 (kmsro pairs it with exynos-drm for display)
+#   softpipe: CPU renderer, only as the debug switch androidboot.theseus.softgl=1 (init.i9100.rc)
+#             and as Mesa's automatic fallback when lima fails to initialize (eglapi.c), so always
+#             check the renderer string (Mali400 vs softpipe) after boot
+BOARD_MESA3D_USES_MESON_BUILD := true
+BOARD_MESA3D_GALLIUM_DRIVERS := lima softpipe
+BOARD_MESA3D_VULKAN_DRIVERS :=

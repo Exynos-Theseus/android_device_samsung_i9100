@@ -26,3 +26,11 @@ on post-fs-data
 on boot
     # zram (fstab: zramsize=50%)
     swapon_all /vendor/etc/fstab.i9100
+
+# Graphics debug switch: androidboot.theseus.softgl=1 on the kernel command line (the SD
+# card's extlinux.conf) makes Mesa render on the CPU (softpipe) instead of lima.  Mesa reads
+# LIBGL_ALWAYS_SOFTWARE from the property vendor.mesa.libgl.always.software (src/util/os_misc.c).
+# If the picture appears only with softpipe, the display path (drm_hwcomposer, minigbm, KMS) works
+# and the problem is lima.
+on property:ro.boot.theseus.softgl=1
+    setprop vendor.mesa.libgl.always.software true

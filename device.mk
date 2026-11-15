@@ -58,9 +58,31 @@ PRODUCT_AAPT_PREF_CONFIG := hdpi
 PRODUCT_VENDOR_PROPERTIES += \
     ro.sf.lcd_density=240
 
-# No graphics stack yet (SurfaceFlinger is expected to fail; adb works).  Candidates:
-#   - Mesa softpipe/llvmpipe + minigbm + drm_hwcomposer (exynos-drm KMS), later lima
-#   - ANGLE + SwiftShader (vulkan.pastel), in the AOSP tree, arm32 runtime untested
+# ---------------------------------------------------------------- graphics
+# GLES: Mesa lima (BoardConfig.mk).  GLES 2.0 is the Mali-400's ceiling (not CDD-compliant).
+# Allocator/mapper: minigbm with the exynos dumb backend (external/minigbm needs two patches: the
+# dumb backend for exynos-drm, and dropping DRM master after opening the card node).
+# Composer: drm_hwcomposer on exynos-drm (FIMD + LD9040).  No vendor.hwc.drm.device: the card
+# numbering of exynos-drm and lima depends on probe order, and drm_hwcomposer skips cards
+# without display resources (lima is render-only).
+PRODUCT_PACKAGES += \
+    libEGL_mesa \
+    libGLESv1_CM_mesa \
+    libGLESv2_mesa \
+    libgallium_dri \
+    android.hardware.graphics.allocator-service.minigbm \
+    mapper.minigbm \
+    com.android.hardware.graphics.composer.drm_hwcomposer
+
+PRODUCT_VENDOR_PROPERTIES += \
+    ro.hardware.egl=mesa \
+    ro.opengles.version=131072
+
+# ---------------------------------------------------------------- health
+# BatteryService needs a health HAL; the AOSP example reads /sys/class/power_supply
+# (max170xx_battery fuel gauge, max8997 charger)
+PRODUCT_PACKAGES += \
+    android.hardware.health-service.example
 
 # ---------------------------------------------------------------- USB (adb over configfs)
 PRODUCT_VENDOR_PROPERTIES += \

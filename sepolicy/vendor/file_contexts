@@ -8,3 +8,11 @@
 # The internal eMMC: its own type, never writable
 /dev/block/mmcblk0(p[0-9]+|boot[01]|rpmb)?   u:object_r:theseus_emmc_block_device:s0
 /dev/block/platform/soc/12510000\.mmc(/.*)?  u:object_r:theseus_emmc_block_device:s0
+
+# Graphics: minigbm allocator, mapper and Mesa (loaded into every app: same_process_hal_file)
+/vendor/bin/hw/android\.hardware\.graphics\.allocator-service\.minigbm   u:object_r:hal_graphics_allocator_default_exec:s0
+/vendor/lib/hw/mapper\.minigbm\.so                                     u:object_r:same_process_hal_file:s0
+/vendor/lib/libminigbm_gralloc\.so                                      u:object_r:same_process_hal_file:s0
+/vendor/lib/libdrm\.so                                                  u:object_r:same_process_hal_file:s0
+/vendor/lib/egl/lib(EGL|GLESv1_CM|GLESv2)_mesa\.so                       u:object_r:same_process_hal_file:s0
+/vendor/lib/libgallium_dri\.so                                          u:object_r:same_process_hal_file:s0
