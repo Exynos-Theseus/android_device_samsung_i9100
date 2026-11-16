@@ -84,6 +84,21 @@ PRODUCT_VENDOR_PROPERTIES += \
 PRODUCT_PACKAGES += \
     android.hardware.health-service.example
 
+# ---------------------------------------------------------------- power
+# Android 17's HintManagerService assumes a power HAL: without one, system_server dies in its
+# constructor (SupportInfo is null).  The AOSP example HAL is enough for now.
+PRODUCT_PACKAGES += \
+    android.hardware.power-service.example
+
+# ---------------------------------------------------------------- shared memory: memfd
+# Mainline Linux has no ashmem driver (/dev/ashmem), and libcutils only picks memfd by itself
+# when the kernel has the SELinux memfd_class policy capability (6.12 does not); otherwise it
+# opens /dev/ashmem and system_server dies with "Failed to create ashmem".  sys.use_memfd forces
+# memfd for every process (system/core/libcutils/ashmem-dev.cpp, android-17.0.0_r1).  Set from
+# the system build.prop, which init loads with its own (init) context.
+PRODUCT_SYSTEM_PROPERTIES += \
+    sys.use_memfd=true
+
 # ---------------------------------------------------------------- USB (adb over configfs)
 PRODUCT_VENDOR_PROPERTIES += \
     sys.usb.controller=12480000.usb \
