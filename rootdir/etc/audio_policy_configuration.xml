@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<!-- SPDX-License-Identifier: Apache-2.0
+     Copyright (C) 2026 Wilson Ying <wilson@exynos-theseus.org>
+
+     Exynos Theseus: Galaxy S II (GT-I9100) audio policy configuration (placeholder).
+
+     The AOSP example AIDL audio HAL (com.android.hardware.audio) creates one IModule per <module>
+     listed here; without this file it registers no module at all, audioserver waits forever for
+     IModule/default and system_server hangs in StartAudioService.
+     Layout follows Cuttlefish (device/google/cuttlefish shared/config/audio/policy,
+     android-17.0.0_r1), reduced to what the phone has: speaker and the built-in microphone.
+     The example HAL does not drive any hardware; the MC-1N2 codec has no mainline driver yet. -->
+<audioPolicyConfiguration version="7.0" xmlns:xi="http://www.w3.org/2001/XInclude">
+    <globalConfiguration speaker_drc_enabled="false"/>
+    <modules>
+        <!-- "primary" becomes IModule/default in the AIDL HAL -->
+        <module name="primary" halVersion="3.0">
+            <attachedDevices>
+                <item>Speaker</item>
+                <item>Built-In Mic</item>
+            </attachedDevices>
+            <defaultOutputDevice>Speaker</defaultOutputDevice>
+            <mixPorts>
+                <mixPort name="primary output" role="source" flags="AUDIO_OUTPUT_FLAG_PRIMARY">
+                    <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
+                             samplingRates="8000 11025 16000 32000 44100 48000"
+                             channelMasks="AUDIO_CHANNEL_OUT_MONO AUDIO_CHANNEL_OUT_STEREO"/>
+                </mixPort>
+                <mixPort name="primary input" role="sink">
+                    <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
+                             samplingRates="8000 11025 16000 32000 44100 48000"
+                             channelMasks="AUDIO_CHANNEL_IN_MONO AUDIO_CHANNEL_IN_STEREO"/>
+                </mixPort>
+            </mixPorts>
+            <devicePorts>
+                <devicePort tagName="Speaker" type="AUDIO_DEVICE_OUT_SPEAKER" role="sink">
+                </devicePort>
+                <devicePort tagName="Built-In Mic" type="AUDIO_DEVICE_IN_BUILTIN_MIC" role="source">
+                </devicePort>
+            </devicePorts>
+            <routes>
+                <route type="mix" sink="Speaker" sources="primary output"/>
+                <route type="mix" sink="primary input" sources="Built-In Mic"/>
+            </routes>
+        </module>
+        <!-- Remote submix (AOSP file from frameworks/av, audio_policy_config_vendor_1.mk) -->
+        <xi:include href="r_submix_audio_policy_configuration.xml"/>
+        <!-- Bluetooth (A2DP, hearing aid; AOSP file from frameworks/av).  Required, not optional: the
+             HAL APEX's VINTF fragment declares IModule/default, r_submix and bluetooth, and audioserver
+             waits for every declared instance (without this it waits for IModule/bluetooth).  The
+             module also hosts IBluetoothAudioProviderFactory, which the APEX declares as well.
+             Cuttlefish uses the LE audio variant; the i9100's BCM4330 has no LE audio. -->
+        <xi:include href="bluetooth_audio_policy_configuration_7_0.xml"/>
+    </modules>
+    <!-- Volume curves (AOSP files, audio_policy_config_vendor_1.mk) -->
+    <xi:include href="audio_policy_volumes.xml"/>
+    <xi:include href="default_volume_tables.xml"/>
+</audioPolicyConfiguration>

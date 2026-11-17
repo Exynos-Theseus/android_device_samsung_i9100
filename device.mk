@@ -90,6 +90,35 @@ PRODUCT_PACKAGES += \
 PRODUCT_PACKAGES += \
     android.hardware.power-service.example
 
+# ---------------------------------------------------------------- audio (placeholder)
+# system_server blocks in StartAudioService until audioserver is up, and AudioFlinger crashes
+# in onFirstRef() when there is no audio HAL at all.  The MC-1N2 codec has no mainline driver
+# yet, so use the AOSP example AIDL HAL (APEX with the core and
+# effect services; the policy config comes from the HAL) like Cuttlefish does, until a real
+# HAL exists.
+PRODUCT_PACKAGES += \
+    com.android.hardware.audio
+$(call inherit-product, hardware/interfaces/audio/aidl/default/audio_effects.mk)
+# The example HAL only registers the modules listed in audio_policy_configuration.xml (none
+# without the file: audioserver then waits forever for IModule/default).  The included r_submix,
+# volume and volume-table files are the AOSP ones (frameworks/av/services/audiopolicy/config).
+# The plain modules there sit in their own soong_namespace; the installable ones are the aosp_*
+# wrappers in frameworks/av/services/audiopolicy/Android.bp, each enabled by a soong_config bool
+# (the three from audio_policy_config_vendor_1.mk that we need, not its effects/USB/surround files).
+$(call soong_config_set_bool,frameworks_av,use_aosp_r_submix_audio_policy_configuration,true)
+$(call soong_config_set_bool,frameworks_av,use_aosp_audio_policy_volumes,true)
+$(call soong_config_set_bool,frameworks_av,use_aosp_default_volume_tables,true)
+PRODUCT_PACKAGES += \
+    aosp_r_submix_audio_policy_configuration.xml \
+    aosp_audio_policy_volumes.xml \
+    aosp_default_volume_tables.xml
+# The bluetooth module file has no installable module in frameworks/av (only a filegroup), so copy
+# it the way Cuttlefish does (device/google/cuttlefish/shared/bluetooth/device_vendor.mk).  It is
+# required: the HAL APEX declares IModule/bluetooth in VINTF and audioserver waits for it.
+PRODUCT_COPY_FILES += \
+    device/samsung/i9100/rootdir/etc/audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_policy_configuration.xml \
+    frameworks/av/services/audiopolicy/config/bluetooth_audio_policy_configuration_7_0.xml:$(TARGET_COPY_OUT_VENDOR)/etc/bluetooth_audio_policy_configuration_7_0.xml
+
 # ---------------------------------------------------------------- shared memory: memfd
 # Mainline Linux has no ashmem driver (/dev/ashmem), and libcutils only picks memfd by itself
 # when the kernel has the SELinux memfd_class policy capability (6.12 does not); otherwise it
