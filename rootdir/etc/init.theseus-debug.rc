@@ -8,3 +8,9 @@
 on post-fs-data && property:ro.debuggable=1
     mkdir /data/adbroot 0700 root root
     write /data/adbroot/enabled 1
+
+# That only allows `adb root`; adbd still started as shell.  Do what `adb root` does
+# (service.adb.root=1, then adbd restarts and keeps root) once the system is up.
+on property:sys.boot_completed=1 && property:ro.debuggable=1
+    setprop service.adb.root 1
+    restart adbd

@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2026 Wilson Ying <wilson@exynos-theseus.org>
+//
+// Exynos Theseus: GT-I9100 sensors HAL (AIDL android.hardware.sensors V3) on Linux IIO devices:
+// accelerometer (LIS3DH), gyroscope (K3G), magnetometer (AK8975).  Built like the AOSP example
+// (hardware/interfaces/sensors/aidl/default), as a plain vendor binary instead of an APEX.
+
+cc_binary {
+    name: "android.hardware.sensors-service.i9100",
+    relative_install_path: "hw",
+    vendor: true,
+    local_include_dirs: ["include"],
+    srcs: [
+        "main.cpp",
+        "Sensor.cpp",
+        "Sensors.cpp",
+    ],
+    shared_libs: [
+        "libbinder_ndk",
+        "liblog",
+    ],
+    static_libs: [
+        "android.hardware.common-V2-ndk",
+        "android.hardware.common.fmq-V1-ndk",
+        "android.hardware.sensors-V3-ndk",
+        "android.system.suspend-V1-ndk",
+        "libbase",
+        "libcutils",
+        "libfmq",
+        "libpower",
+        "libutils",
+    ],
+    init_rc: ["android.hardware.sensors-service.i9100.rc"],
+    vintf_fragments: ["android.hardware.sensors-service.i9100.xml"],
+}

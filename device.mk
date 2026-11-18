@@ -91,6 +91,31 @@ PRODUCT_PACKAGES += \
 PRODUCT_PACKAGES += \
     android.hardware.light-service.i9100
 
+# ---------------------------------------------------------------- sensors
+# Accelerometer (LIS3DH), gyroscope (K3G) and magnetometer (AK8975) through Linux IIO, polled
+# (sensors/, based on the AOSP example HAL)
+PRODUCT_PACKAGES += \
+    android.hardware.sensors-service.i9100
+PRODUCT_COPY_FILES += \
+    frameworks/native/data/etc/android.hardware.sensor.accelerometer.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.accelerometer.xml \
+    frameworks/native/data/etc/android.hardware.sensor.compass.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.compass.xml \
+    frameworks/native/data/etc/android.hardware.sensor.gyroscope.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.gyroscope.xml
+
+# ---------------------------------------------------------------- vibrator
+# MAX8997 haptic LRA through the kernel's force-feedback input device (vibrator/)
+PRODUCT_PACKAGES += \
+    android.hardware.vibrator-service.i9100
+
+# ---------------------------------------------------------------- Bluetooth (BCM4330, hci_bcm)
+# The kernel brings up hci0 (hci_uart + btbcm, BCM4330B1.hcd from /vendor/firmware); the AOSP
+# default HAL takes it over through an HCI user channel socket
+# (hardware/interfaces/bluetooth/aidl/default, net_bluetooth_mgmt.cpp)
+PRODUCT_PACKAGES += \
+    android.hardware.bluetooth-service.default
+PRODUCT_COPY_FILES += \
+    frameworks/native/data/etc/android.hardware.bluetooth.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.bluetooth.xml \
+    frameworks/native/data/etc/android.hardware.bluetooth_le.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.bluetooth_le.xml
+
 # ---------------------------------------------------------------- input
 # Home is KEY_OK in the mainline DT (Generic.kl would make it DPAD_CENTER)
 PRODUCT_COPY_FILES += \

@@ -76,6 +76,11 @@ BOARD_KERNEL_CMDLINE += androidboot.serialno=THESEUS9100
 # looks in /lib/firmware and friends, and the user-helper fallback is not built in, so brcmfmac
 # failed with "Direct firmware load ... failed with error -2".
 BOARD_KERNEL_CMDLINE += firmware_class.path=/vendor/firmware
+# System suspend: suspend-to-idle.  Resuming from deep sleep oopses while the second CPU comes
+# back up (NULL pointer in perf_trace_buf_alloc called from cpu_init); s2idle keeps the CPUs
+# powered and does not take that path.  The devices still suspend (Wi-Fi stays powered,
+# keep-power-in-suspend in the kernel DTS).
+BOARD_KERNEL_CMDLINE += mem_sleep_default=s2idle
 
 # Modules: staged and dependency-closed by stage-kernel.sh (uncompressed .ko files)
 # First stage (vendor ramdisk): the panel's SPI-GPIO bus, so the display can probe early

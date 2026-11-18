@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (C) 2026 Wilson Ying <wilson@exynos-theseus.org>
+# /dev/input/event* are root:input 0660 (system/core/rootdir/ueventd.rc)
+service vendor.vibrator-i9100 /vendor/bin/hw/android.hardware.vibrator-service.i9100
+    class hal
+    user system
+    group system input

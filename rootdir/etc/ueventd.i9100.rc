@@ -11,3 +11,10 @@
 # Lights HAL (android.hardware.light-service.i9100 runs as system)
 /sys/class/leds/tm2-touchkey   brightness   0664   system   system
 /sys/class/backlight/*         brightness   0664   system   system
+
+# Sensors HAL (android.hardware.sensors-service.i9100 runs as system): the output data rate of
+# the IIO sensors (the st_sensors drivers wait one output period for every sysfs read)
+/sys/devices/platform/soc/*/i2c-*/*/iio:device*   sampling_frequency   0664   system   system
+
+# Bluetooth HAL (android.hardware.bluetooth-service.default runs as bluetooth): rfkill unblock
+/dev/rfkill                    0660   root       bluetooth
