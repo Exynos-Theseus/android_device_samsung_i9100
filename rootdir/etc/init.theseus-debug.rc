@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (C) 2026 Wilson Ying <wilson@exynos-theseus.org>
+#
+# Exynos Theseus: debug builds only (installed for userdebug/eng, system_ext).
+# Turn LineageOS "rooted debugging" on at every boot: adb_root reads /data/adbroot/enabled when it
+# starts (packages/modules/adb root/adbroot_service.cpp, lineage-24.0) and every Format data reset
+# it, so `adb root` needed a trip to the developer options first.
+on post-fs-data && property:ro.debuggable=1
+    mkdir /data/adbroot 0700 root root
+    write /data/adbroot/enabled 1

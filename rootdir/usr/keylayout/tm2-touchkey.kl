@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (C) 2026 Wilson Ying <wilson@exynos-theseus.org>
+#
+# Exynos Theseus: GT-I9100 touch keys (tm2-touchkey, aries variant): left Menu, right Back.
+# Same as Generic.kl, but explicit so the device does not depend on it.
+key 139   MENU
+key 158   BACK

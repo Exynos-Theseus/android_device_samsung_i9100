@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (C) 2026 Wilson Ying <wilson@exynos-theseus.org>
+#
+# Same services as the AOSP example HAL (android.hardware.health-service.example.rc).
+service vendor.health-default /vendor/bin/hw/android.hardware.health-service.i9100
+    class hal
+    user system
+    group system
+    capabilities WAKE_ALARM BLOCK_SUSPEND
+    file /dev/kmsg w
+
+# Off-mode charging (androidboot.mode=charger, which U-Boot does not pass yet)
+service vendor.charger /vendor/bin/hw/android.hardware.health-service.i9100 --charger
+    class charger
+    seclabel u:r:charger_vendor:s0
+    user system
+    group system wakelock input
+    capabilities SYS_BOOT
+    file /dev/kmsg w
+    file /sys/fs/pstore/console-ramoops-0 r
+    file /sys/fs/pstore/console-ramoops r
+    file /proc/last_kmsg r

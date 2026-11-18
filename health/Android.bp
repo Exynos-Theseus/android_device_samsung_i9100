@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2026 Wilson Ying <wilson@exynos-theseus.org>
+//
+// Exynos Theseus: GT-I9100 health HAL (AIDL), built like the AOSP example
+// (hardware/interfaces/health/aidl/default, android.hardware.health-service.example).
+
+cc_binary {
+    name: "android.hardware.health-service.i9100",
+    relative_install_path: "hw",
+    vendor: true,
+    srcs: ["health.cpp"],
+    defaults: ["libhealth_aidl_impl_user"],
+    static_libs: ["libhealth_aidl_impl"],
+    init_rc: ["android.hardware.health-service.i9100.rc"],
+    vintf_fragments: ["android.hardware.health-service.i9100.xml"],
+    overrides: ["charger"],
+}

@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (C) 2026 Wilson Ying <wilson@exynos-theseus.org>
+#
+# Exynos Theseus: GT-I9100 hardware keys (gpio-keys).  The mainline DT reports the Home key as
+# KEY_OK (352), which Generic.kl maps to DPAD_CENTER, so map it to HOME here.
+key 114   VOLUME_DOWN
+key 115   VOLUME_UP
+key 116   POWER
+key 352   HOME

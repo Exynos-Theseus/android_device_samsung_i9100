@@ -72,6 +72,10 @@ BOARD_KERNEL_CMDLINE += sysctl.net.core.bpf_jit_enable=1
 # adb on macOS (libusb backend) ignores such a device ("received empty serial").  Move to U-Boot
 # when it boots the Android images.
 BOARD_KERNEL_CMDLINE += androidboot.serialno=THESEUS9100
+# Wi-Fi/BT firmware lives in /vendor/firmware/brcm (vendor repo).  The kernel's direct loader only
+# looks in /lib/firmware and friends, and the user-helper fallback is not built in, so brcmfmac
+# failed with "Direct firmware load ... failed with error -2".
+BOARD_KERNEL_CMDLINE += firmware_class.path=/vendor/firmware
 
 # Modules: staged and dependency-closed by stage-kernel.sh (uncompressed .ko files)
 # First stage (vendor ramdisk): the panel's SPI-GPIO bus, so the display can probe early
@@ -109,8 +113,10 @@ BOARD_ODMIMAGE_FILE_SYSTEM_TYPE := erofs
 BOARD_EROFS_COMPRESSOR := lz4hc
 
 BOARD_USES_METADATA_PARTITION := true
+# metadata stays ext4; userdata is f2fs: f2fs tools (make_f2fs, fsck.f2fs) go into the image
 TARGET_USERIMAGES_USE_EXT4 := true
-BOARD_USERDATAIMAGE_FILE_SYSTEM_TYPE := ext4
+TARGET_USERIMAGES_USE_F2FS := true
+BOARD_USERDATAIMAGE_FILE_SYSTEM_TYPE := f2fs
 # userdata is formatted on the device at first boot (fstab "formattable"); the image is not flashed
 BOARD_USERDATAIMAGE_PARTITION_SIZE := 1073741824
 
@@ -136,3 +142,13 @@ DEVICE_MANIFEST_FILE += $(DEVICE_PATH)/vintf/manifest.xml
 BOARD_MESA3D_USES_MESON_BUILD := true
 BOARD_MESA3D_GALLIUM_DRIVERS := lima softpipe
 BOARD_MESA3D_VULKAN_DRIVERS :=
+
+# ---------------------------------------------------------------- Wi-Fi (BCM4330, mainline brcmfmac)
+# No vendor Wi-Fi HAL: the framework's HAL-less path uses wlan0 from wifi.interface
+# (packages/modules/Wifi WifiNative.handleIfaceCreationWhenVendorHalNotSupported, android-17.0.0_r1).
+# wpa_supplicant over nl80211; no private driver library (brcmfmac has no Android driver commands),
+# so the build uses its stub (external/wpa_supplicant_8/board_config_wpa_supplicant.mk).
+# The unified rc entry installs aidl/android.hardware.wifi.supplicant-service.rc with the binary.
+BOARD_WPA_SUPPLICANT_DRIVER := NL80211
+WPA_SUPPLICANT_VERSION := VER_0_8_X
+WIFI_HIDL_UNIFIED_SUPPLICANT_SERVICE_RC_ENTRY := true

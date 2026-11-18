@@ -15,6 +15,11 @@ product                       /product      erofs   ro                          
 vendor                        /vendor       erofs   ro                                 wait,logical,first_stage_mount
 odm                           /odm          erofs   ro                                 wait,logical,first_stage_mount
 /dev/block/by-name/metadata   /metadata     ext4    noatime,nosuid,nodev               wait,check,formattable,first_stage_mount
-/dev/block/by-name/userdata   /data         ext4    noatime,nosuid,nodev,noauto_da_alloc  wait,check,formattable,latemount
+# userdata: f2fs with LZ4 compression, formatted by Android at first boot when the
+# partition is blank (its start is zeroed when the card is prepared).  Mount
+# and fs_mgr flags follow Cuttlefish (device/google/cuttlefish shared/config sed.f2fs,
+# android-17.0.0_r1) without file encryption.  f2fs enables discard by default, so nodiscard
+# keeps the policy above; on the eMMC the kernel refuses discard anyway (theseus-mmc).
+/dev/block/by-name/userdata   /data         f2fs    noatime,nosuid,nodev,nodiscard,reserve_root=32768  wait,check,formattable,latemount,fscompress
 /dev/block/by-name/misc       /misc         emmc    defaults                           defaults
 /dev/block/zram0              none          swap    defaults                           zramsize=50%,max_comp_streams=2

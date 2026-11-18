@@ -1,0 +1,19 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2026 Wilson Ying <wilson@exynos-theseus.org>
+//
+// Exynos Theseus: GT-I9100 lights HAL (panel backlight, touch key LEDs)
+
+cc_binary {
+    name: "android.hardware.light-service.i9100",
+    relative_install_path: "hw",
+    vendor: true,
+    srcs: ["lights.cpp"],
+    shared_libs: [
+        "android.hardware.light-V2-ndk",
+        "libbase",
+        "libbinder_ndk",
+        "liblog",
+    ],
+    init_rc: ["android.hardware.light-service.i9100.rc"],
+    vintf_fragments: ["android.hardware.light-service.i9100.xml"],
+}

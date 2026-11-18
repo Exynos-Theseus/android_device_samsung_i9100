@@ -22,10 +22,22 @@ on late-fs
 
 on post-fs-data
     mkdir /data/vendor 0771 root root
+    # Wi-Fi: wpa_supplicant's runtime configuration and control sockets
+    # (android.hardware.wifi.supplicant-service.rc: -O/data/vendor/wifi/wpa/sockets)
+    mkdir /data/vendor/wifi 0770 wifi wifi
+    mkdir /data/vendor/wifi/wpa 0770 wifi wifi
+    mkdir /data/vendor/wifi/wpa/sockets 0770 wifi wifi
 
 on boot
     # zram (fstab: zramsize=50%)
     swapon_all /vendor/etc/fstab.i9100
+    # Lights HAL (runs as system): touch key LEDs and the panel backlight.  ueventd.i9100.rc sets
+    # the same; this covers the backlight device seen under pmOS (spi3.0) in case the ueventd
+    # class path does not match (unconfirmed which one takes effect).
+    chown system system /sys/class/leds/tm2-touchkey/brightness
+    chmod 0664 /sys/class/leds/tm2-touchkey/brightness
+    chown system system /sys/class/backlight/spi3.0/brightness
+    chmod 0664 /sys/class/backlight/spi3.0/brightness
 
 # Graphics debug switch: androidboot.theseus.softgl=1 on the kernel command line (the SD
 # card's extlinux.conf) makes Mesa render on the CPU (softpipe) instead of lima.  Mesa reads

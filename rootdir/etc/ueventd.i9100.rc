@@ -7,3 +7,7 @@
 /dev/block/mmcblk0p*            0600   root       root
 /dev/block/mmcblk0boot*         0600   root       root
 /dev/block/mmcblk0rpmb          0600   root       root
+
+# Lights HAL (android.hardware.light-service.i9100 runs as system)
+/sys/class/leds/tm2-touchkey   brightness   0664   system   system
+/sys/class/backlight/*         brightness   0664   system   system

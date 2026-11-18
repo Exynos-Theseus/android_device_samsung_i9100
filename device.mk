@@ -79,10 +79,41 @@ PRODUCT_VENDOR_PROPERTIES += \
     ro.opengles.version=131072
 
 # ---------------------------------------------------------------- health
-# BatteryService needs a health HAL; the AOSP example reads /sys/class/power_supply
-# (max170xx_battery fuel gauge, max8997 charger)
+# BatteryService needs a health HAL.  The AOSP example could not tell that the phone is charging
+# (the max8997 charger registers as a battery, the fuel gauge's status is Unknown), so the
+# device has its own, built on the example (health/health.cpp).  It also has the off-mode charger.
 PRODUCT_PACKAGES += \
-    android.hardware.health-service.example
+    android.hardware.health-service.i9100
+
+# ---------------------------------------------------------------- lights
+# Panel backlight and the touch key LEDs (light/lights.cpp).  Without it the touch key LEDs stayed
+# on forever (the driver turns them on at probe).
+PRODUCT_PACKAGES += \
+    android.hardware.light-service.i9100
+
+# ---------------------------------------------------------------- input
+# Home is KEY_OK in the mainline DT (Generic.kl would make it DPAD_CENTER)
+PRODUCT_COPY_FILES += \
+    device/samsung/i9100/rootdir/usr/keylayout/gpio-keys.kl:$(TARGET_COPY_OUT_VENDOR)/usr/keylayout/gpio-keys.kl \
+    device/samsung/i9100/rootdir/usr/keylayout/tm2-touchkey.kl:$(TARGET_COPY_OUT_VENDOR)/usr/keylayout/tm2-touchkey.kl
+
+# ---------------------------------------------------------------- Wi-Fi (BCM4330, brcmfmac)
+# No vendor Wi-Fi HAL (BoardConfig.mk): wificond and wpa_supplicant over nl80211 on wlan0.
+# No Wi-Fi Direct feature: the BCM4330's P2P device does not come up on mainline brcmfmac.
+PRODUCT_PACKAGES += \
+    wpa_supplicant
+PRODUCT_COPY_FILES += \
+    frameworks/native/data/etc/android.hardware.wifi.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.wifi.xml \
+    device/samsung/i9100/rootdir/etc/wifi/wpa_supplicant.conf:$(TARGET_COPY_OUT_VENDOR)/etc/wifi/wpa_supplicant.conf
+PRODUCT_VENDOR_PROPERTIES += \
+    wifi.interface=wlan0
+
+# ---------------------------------------------------------------- debug builds
+# adb root without the developer options toggle (rootdir/etc/init.theseus-debug.rc)
+ifneq (,$(filter userdebug eng,$(TARGET_BUILD_VARIANT)))
+PRODUCT_COPY_FILES += \
+    device/samsung/i9100/rootdir/etc/init.theseus-debug.rc:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/init/theseus-debug.rc
+endif
 
 # ---------------------------------------------------------------- power
 # Android 17's HintManagerService assumes a power HAL: without one, system_server dies in its

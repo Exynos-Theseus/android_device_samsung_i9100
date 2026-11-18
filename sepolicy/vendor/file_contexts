@@ -16,3 +16,7 @@
 /vendor/lib/libdrm\.so                                                  u:object_r:same_process_hal_file:s0
 /vendor/lib/egl/lib(EGL|GLESv1_CM|GLESv2)_mesa\.so                       u:object_r:same_process_hal_file:s0
 /vendor/lib/libgallium_dri\.so                                          u:object_r:same_process_hal_file:s0
+
+# Device HALs (theseus device tree: health/, light/)
+/vendor/bin/hw/android\.hardware\.health-service\.i9100   u:object_r:hal_health_default_exec:s0
+/vendor/bin/hw/android\.hardware\.light-service\.i9100    u:object_r:hal_light_default_exec:s0

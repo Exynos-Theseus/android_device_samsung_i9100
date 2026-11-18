@@ -13,7 +13,7 @@
 # misc        1 MiB     zeros (bootloader control block)
 # metadata    16 MiB    ext4, formatted by fs_mgr on first boot
 # super       4096 MiB  super.img (raw, lpmake): system, system_ext, product, vendor, odm (EROFS)
-# userdata    8192 MiB  ext4, formatted by fs_mgr on first boot (kept small for the card's FTL)
+# userdata    8192 MiB  f2fs, formatted by Android on first boot (kept small for the card's FTL)
 #
 # boot / vendor_boot / dtbo are not needed yet: the kernel, ramdisks and DTB are loaded by
 # U-Boot from the FAT partition through extlinux.conf.
