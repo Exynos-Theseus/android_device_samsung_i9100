@@ -146,12 +146,16 @@ endif
 PRODUCT_PACKAGES += \
     android.hardware.power-service.example
 
-# ---------------------------------------------------------------- audio (placeholder)
+# ---------------------------------------------------------------- audio
 # system_server blocks in StartAudioService until audioserver is up, and AudioFlinger crashes
-# in onFirstRef() when there is no audio HAL at all.  The MC-1N2 codec has no mainline driver
-# yet, so use the AOSP example AIDL HAL (APEX with the core and
-# effect services; the policy config comes from the HAL) like Cuttlefish does, until a real
-# HAL exists.
+# in onFirstRef() when there is no audio HAL at all.  Use the AOSP example AIDL HAL (APEX with
+# the core and effect services; the policy config comes from the HAL) like Cuttlefish does.
+# Its primary output is an ALSA stream on card 0, device 0, which is the GT-I9100 card of the
+# kernel (YMU823/MC-1N2 codec).  The HAL does no routing; the kernel's card driver sets the
+# initial route (speaker, main microphone) and switches between speaker and headphones on the
+# jack detection GPIO.  Android is not told about the jack (config_useDevInputEventForAudioJack
+# stays off), so it always sees the speaker.  The codec's controls are named so that the HAL's
+# mixer code, which looks for "Master Playback Volume" and the like, leaves them alone.
 PRODUCT_PACKAGES += \
     com.android.hardware.audio
 $(call inherit-product, hardware/interfaces/audio/aidl/default/audio_effects.mk)
@@ -174,6 +178,15 @@ PRODUCT_PACKAGES += \
 PRODUCT_COPY_FILES += \
     device/samsung/i9100/rootdir/etc/audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_policy_configuration.xml \
     frameworks/av/services/audiopolicy/config/bluetooth_audio_policy_configuration_7_0.xml:$(TARGET_COPY_OUT_VENDOR)/etc/bluetooth_audio_policy_configuration_7_0.xml
+
+# ---------------------------------------------------------------- media codecs
+# The i9100 has no hardware codec HAL, only the software codecs of the swcodec APEX.  That
+# service is reachable over AIDL only (there is no hwservicemanager), but without this
+# property the framework looks for codec stores over HIDL and finds none: the codec list is
+# left with the single in-process AAC decoder, and ringtones, UI sounds and all other media
+# playback fail ("Failed to create audio/vorbis decoder").
+PRODUCT_VENDOR_PROPERTIES += \
+    media.c2.hal.selection=aidl
 
 # ---------------------------------------------------------------- shared memory: memfd
 # Mainline Linux has no ashmem driver (/dev/ashmem), and libcutils only picks memfd by itself
