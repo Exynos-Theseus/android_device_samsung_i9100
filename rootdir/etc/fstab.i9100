@@ -1,25 +1,35 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright (C) 2026 Wilson Ying <wilson@exynos-theseus.org>
 #
-# Exynos Theseus: Galaxy S II, Android 17 from the microSD card (GPT)
+# Exynos Theseus: Galaxy S II, Android 17 from the internal eMMC (Theseus PIT) or the microSD card
 #
-# /dev/block/by-name/ only contains partitions of the boot device (androidboot.boot_devices=
-# soc/12530000.mmc = the microSD slot); the internal eMMC (soc/12510000.mmc) never appears there.
-# No entry has "discard" (brick bug policy; on the SD card it would be harmless, but the same file
-# will move to the eMMC).  No avb, no fileencryption yet.
+# /dev/block/by-name/ only contains partitions of the boot device (androidboot.boot_devices:
+# soc/12510000.mmc = eMMC, soc/12530000.mmc = microSD slot).  Also the recovery fstab
+# (TARGET_RECOVERY_FSTAB).  No entry has "discard" (eMMC brick bug policy).  No avb, no
+# fileencryption yet.
+#
+# A/B: "slotselect" appends androidboot.slot_suffix (_a or _b, from the bootloader) to the name, so
+# system mounts system_a or system_b from super, boot means boot_a or boot_b, and so on.  misc,
+# metadata, super and userdata exist once.  Partitions are found by name only (by-name), never by
+# PARTUUID: on the eMMC, vendor_boot_a and vendor_boot_b have the same GPT unique GUID.
 #
 # <src>                       <mnt_point>   <type>  <mnt_flags>                        <fs_mgr_flags>
-system                        /system       erofs   ro                                 wait,logical,first_stage_mount
-system_ext                    /system_ext   erofs   ro                                 wait,logical,first_stage_mount
-product                       /product      erofs   ro                                 wait,logical,first_stage_mount
-vendor                        /vendor       erofs   ro                                 wait,logical,first_stage_mount
-odm                           /odm          erofs   ro                                 wait,logical,first_stage_mount
+system                        /system       erofs   ro                                 wait,slotselect,logical,first_stage_mount
+system_ext                    /system_ext   erofs   ro                                 wait,slotselect,logical,first_stage_mount
+product                       /product      erofs   ro                                 wait,slotselect,logical,first_stage_mount
+vendor                        /vendor       erofs   ro                                 wait,slotselect,logical,first_stage_mount
+odm                           /odm          erofs   ro                                 wait,slotselect,logical,first_stage_mount
 /dev/block/by-name/metadata   /metadata     ext4    noatime,nosuid,nodev               wait,check,formattable,first_stage_mount
 # userdata: f2fs with LZ4 compression, formatted by Android at first boot when the
-# partition is blank (its start is zeroed when the card is prepared).  Mount
+# partition is blank (on the card its start is zeroed when the card is prepared; on the eMMC,
+# after the repartition).  Mount
 # and fs_mgr flags follow Cuttlefish (device/google/cuttlefish shared/config sed.f2fs,
 # android-17.0.0_r1) without file encryption.  f2fs enables discard by default, so nodiscard
 # keeps the policy above; on the eMMC the kernel refuses discard anyway (theseus-mmc).
 /dev/block/by-name/userdata   /data         f2fs    noatime,nosuid,nodev,nodiscard,reserve_root=32768  wait,check,formattable,latemount,fscompress
 /dev/block/by-name/misc       /misc         emmc    defaults                           defaults
+# The per-slot image partitions, for recovery and the tools that look them up in the fstab
+# (no file system, never mounted).  No dtbo or vbmeta partition.
+/dev/block/by-name/boot       /boot         emmc    defaults                           slotselect
+/dev/block/by-name/vendor_boot /vendor_boot  emmc    defaults                           slotselect
 /dev/block/zram0              none          swap    defaults                           zramsize=50%,max_comp_streams=2

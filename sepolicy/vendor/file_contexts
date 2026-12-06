@@ -1,13 +1,15 @@
-# Partitions on the boot device (microSD card)
+# Partitions on the boot device (/dev/block/by-name follows androidboot.boot_devices).  How the
+# internal eMMC itself is labelled depends on the boot device: ../emmc/, ../sd/
 /dev/block/by-name/super        u:object_r:super_block_device:s0
 /dev/block/by-name/metadata     u:object_r:metadata_block_device:s0
 /dev/block/by-name/userdata     u:object_r:userdata_block_device:s0
 /dev/block/by-name/misc         u:object_r:misc_block_device:s0
+# A/B image partitions (_a/_b).  Both are boot_block_device: update_engine writes the inactive
+# slot during an OTA, and AOSP's update_engine_common policy grants it boot_block_device (and
+# system_block_device).  There is no dtbo or vbmeta partition.
+/dev/block/by-name/boot_[ab]          u:object_r:boot_block_device:s0
+/dev/block/by-name/vendor_boot_[ab]   u:object_r:boot_block_device:s0
 /dev/block/zram0                u:object_r:swap_block_device:s0
-
-# The internal eMMC: its own type, never writable
-/dev/block/mmcblk0(p[0-9]+|boot[01]|rpmb)?   u:object_r:theseus_emmc_block_device:s0
-/dev/block/platform/soc/12510000\.mmc(/.*)?  u:object_r:theseus_emmc_block_device:s0
 
 # Graphics: minigbm allocator, mapper and Mesa (loaded into every app: same_process_hal_file)
 /vendor/bin/hw/android\.hardware\.graphics\.allocator-service\.minigbm   u:object_r:hal_graphics_allocator_default_exec:s0

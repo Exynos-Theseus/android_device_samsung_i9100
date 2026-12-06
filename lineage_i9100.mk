@@ -2,7 +2,7 @@
 # Copyright (C) 2026 Wilson Ying <wilson@exynos-theseus.org>
 #
 # Exynos Theseus: LineageOS 24.0 (android-17.0.0_r1) for the Samsung Galaxy S II (GT-I9100)
-# 32-bit only, non-A/B, dynamic partitions, Android Go (1 GB RAM)
+# 32-bit only, physical A/B, dynamic partitions, Android Go (1 GB RAM)
 
 $(call inherit-product, $(SRC_TARGET_DIR)/product/full_base_telephony.mk)
 # 1 GB RAM: AOSP Go defaults (ro.config.low_ram, lmkd tuning, speed-profile, ...).

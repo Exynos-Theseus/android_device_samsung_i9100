@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (C) 2026 Wilson Ying <wilson@exynos-theseus.org>
+#
+# Exynos Theseus, microSD build: the whole internal eMMC is off limits (the Android DTB of this
+# build also disables its controller, so these nodes should not even exist).
+/dev/block/mmcblk0(p[0-9]+|boot[01]|rpmb)?   u:object_r:theseus_emmc_block_device:s0
+/dev/block/platform/soc/12510000\.mmc(/.*)?  u:object_r:theseus_emmc_block_device:s0

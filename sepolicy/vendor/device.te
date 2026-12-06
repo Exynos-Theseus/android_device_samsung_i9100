@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright (C) 2026 Wilson Ying <wilson@exynos-theseus.org>
 #
-# Exynos Theseus: the internal eMMC while Android runs from the microSD card
+# Exynos Theseus: the parts of the internal eMMC Android must never touch (labels: ../emmc/, ../sd/)
 type theseus_emmc_block_device, dev_type;
 
 # With SELinux enforcing: forbid every write.  Not enabled yet because the base policy grants some

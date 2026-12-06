@@ -27,6 +27,34 @@ PRODUCT_COPY_FILES += \
 PRODUCT_PACKAGES += \
     toybox_vendor
 
+# ---------------------------------------------------------------- A/B (physical; BoardConfig.mk)
+# update_engine applies an OTA to the inactive slot (from Android, or update_engine_sideload from
+# recovery); update_verifier marks the running slot successful after boot, otherwise the
+# bootloader gives up on it after 7 tries.  Both talk to misc through the boot HAL: AOSP's default
+# implementation (hardware/interfaces/boot/aidl/default, libboot_control), whose bootloader_control
+# struct at misc + 2048 (magic 0x42414342, version 1, CRC-32) is the one U-Boot's android_ab reads
+# and writes.  The _recovery binary is the same HAL for recovery.
+PRODUCT_PACKAGES += \
+    update_engine \
+    update_engine_sideload \
+    update_verifier \
+    com.android.hardware.boot \
+    android.hardware.boot-service.default_recovery
+PRODUCT_PACKAGES_DEBUG += \
+    update_engine_client
+
+# Postinstall after an OTA: otapreopt_script compiles the new slot's apps before the reboot.
+# Optional (the OTA succeeds when it fails); with everything dexpreopted at build time it has
+# little to do.  Must be set here, not in BoardConfig.mk: Lineage's common.mk (inherited after
+# this file, lineage_i9100.mk) checks it to install its A/B backuptool scripts.
+AB_OTA_POSTINSTALL_CONFIG += \
+    RUN_POSTINSTALL_system=true \
+    POSTINSTALL_PATH_system=system/bin/otapreopt_script \
+    FILESYSTEM_TYPE_system=erofs \
+    POSTINSTALL_OPTIONAL_system=true
+PRODUCT_PACKAGES += \
+    otapreopt_script
+
 # ---------------------------------------------------------------- KeyMint, Gatekeeper (software)
 # keystore2 is a critical service and requires a TRUSTED_ENVIRONMENT KeyMint (IKeyMintDevice/default):
 # without one it panics, and four crashes before boot completes make init reboot
@@ -47,7 +75,7 @@ PRODUCT_VENDOR_PROPERTIES += \
     dalvik.vm.boot-dex2oat-threads=2
 
 # Compile everything at build time: first boot must not spend an hour in dex2oat on /data
-# (userdata is on the microSD card)
+# (slow storage: an eMMC from 2011 or a microSD card)
 WITH_DEXPREOPT := true
 DONT_DEXPREOPT_PREBUILTS := false
 

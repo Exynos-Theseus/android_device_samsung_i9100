@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (C) 2026 Wilson Ying <wilson@exynos-theseus.org>
+#
+# Exynos Theseus, eMMC build: Android uses its own partitions (../vendor/file_contexts, the region
+# after MODEM in the Theseus PIT).  Everything Samsung's boot chain owns keeps its own type: the
+# stock partitions GANG..MODEM (GPT p1-p8, identical to the stock PIT), the boot areas, RPMB and
+# the whole-disk node.  The kernel refuses erase/discard on the eMMC in any case (theseus-mmc).
+/dev/block/mmcblk0                          u:object_r:theseus_emmc_block_device:s0
+/dev/block/mmcblk0(boot[01]|rpmb)           u:object_r:theseus_emmc_block_device:s0
+/dev/block/by-name/(EFS|SBL1|SBL2|PARAM|KERNEL|RECOVERY|CACHE|MODEM)   u:object_r:theseus_emmc_block_device:s0
+/dev/block/platform/soc/12510000\.mmc/by-name/(EFS|SBL1|SBL2|PARAM|KERNEL|RECOVERY|CACHE|MODEM)   u:object_r:theseus_emmc_block_device:s0

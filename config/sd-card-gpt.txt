@@ -1,19 +1,29 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright (C) 2026 Wilson Ying <wilson@exynos-theseus.org>
 #
-# Exynos Theseus: partitions to add to the 32 GB microSD card for Android 17
-# (the planned eMMC layout uses the same names and sizes)
+# Exynos Theseus: the GPT of the 32 GB microSD card for Android 17 (THESEUS_BOOT_DEVICE=sd),
+# physical A/B
 #
-# The card currently holds pmOS in MBR partitions 1 (FAT /boot, U-Boot reads extlinux.conf here)
-# and 2 (ext4 rootfs).  Plan: back up the card, convert the
-# partition table to GPT keeping partitions 1 and 2 where they are, then add:
+# The image partitions have the names and sizes of the eMMC's A/B PIT, so the same images boot
+# from either device.  Android and U-Boot find every partition by its GPT name
+# (/dev/block/by-name), never by number; the numbers below only record the order on the card.
+# Partitions 1 and 2 keep the pmOS system that U-Boot's extlinux path (Volume Down) still boots.
 #
-# name        size      content
-# vbmeta      1 MiB     (unused while AVB is off; created now so the layout matches the eMMC draft)
-# misc        1 MiB     zeros (bootloader control block)
-# metadata    16 MiB    ext4, formatted by fs_mgr on first boot
-# super       4096 MiB  super.img (raw, lpmake): system, system_ext, product, vendor, odm (EROFS)
-# userdata    8192 MiB  f2fs, formatted by Android on first boot (kept small for the card's FTL)
+# #   name           size       content
+# 1   (pmOS)         (as is)    FAT, pmOS /boot (extlinux.conf; volume name pmOS_boot)
+# 2   (pmOS)         (as is)    ext4, pmOS root file system
+# 3   (none)         1 MiB      unused (was vbmeta until 2026-12-06; no dtbo or vbmeta on any device)
+# 4   misc           1 MiB      zeros at first: the BCB (offset 0) and the A/B bootloader_control
+#                               (offset 2048), written by Android and by U-Boot
+# 5   metadata       16 MiB     ext4, formatted by fs_mgr on first boot
+# 6   super          4096 MiB   super image (raw): system, system_ext, product, vendor, odm,
+#                               each as _a and _b (EROFS)
+# 7   userdata       8192 MiB   f2fs, formatted by Android on first boot (kept small for the card's
+#                               FTL; the eMMC gives userdata the rest of the disk)
+# 8   boot_a         32 MiB     boot.img (v4: kernel + generic ramdisk)
+# 9   vendor_boot_a  64 MiB     vendor_boot.img (vendor ramdisk, DTB, recovery ramdisk)
+# 10  boot_b         32 MiB     blank until an OTA writes slot b
+# 11  vendor_boot_b  64 MiB     blank until an OTA writes slot b
 #
-# boot / vendor_boot / dtbo are not needed yet: the kernel, ramdisks and DTB are loaded by
-# U-Boot from the FAT partition through extlinux.conf.
+# misc starts at sector 2222080 on every card, so the 1 MiB at 2220032 (partition 3) stays unused.
+# Partitions 1, 2 and 4 to 11 keep their place when a card is converted to this layout.
