@@ -5,8 +5,6 @@
 
 PRODUCT_USE_DYNAMIC_PARTITIONS := true
 
-THESEUS_KERNEL_DIR ?= device/samsung/i9100-kernel
-
 # ---------------------------------------------------------------- proprietary files (vendor/samsung/i9100)
 $(call inherit-product, vendor/samsung/i9100/i9100-vendor.mk)
 

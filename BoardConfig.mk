@@ -3,36 +3,15 @@
 #
 # Exynos Theseus: Samsung Galaxy S II (GT-I9100), Exynos 4210 (2x Cortex-A9), LineageOS 24.0 (Android 17)
 #
-# Boots from the internal eMMC (THESEUS_BOOT_DEVICE=emmc, the default) or the microSD card (=sd):
-# first-stage init mounts super from that device.  Physical A/B: boot and vendor_boot have _a/_b
-# partitions, super holds both slots of the logical partitions, and the bootloader picks the slot
-# from misc.  No dtbo or vbmeta partition (the DTB is in vendor_boot; AVB is off).  Both builds
-# carry LineageOS Recovery in vendor_boot.  No AVB, no FBE,
-# SELinux permissive.  Graphics: Mesa lima (GPU) + drm_hwcomposer +
-# minigbm (see the graphics section).
-# Kernel: the source is synced to kernel/samsung/i9100 (android_kernel_samsung_i9100) as Lineage
-# expects, but the build uses a prebuilt zImage with its modules and DTBs (THESEUS_KERNEL_DIR),
-# built reproducibly from that source outside the Android build: that
-# exact binary was verified on the phone (brick guard).  Building it inline with Lineage's clang
-# is a later, separate step (one variable at a time).
+# Boots from the internal eMMC with the 18-entry Theseus PIT (boot_a/_b, vendor_boot_a/_b, misc,
+# metadata, super, userdata after MODEM); first-stage init mounts super from it.  Physical A/B:
+# boot and vendor_boot have _a/_b partitions, super holds both slots of the logical partitions,
+# and the bootloader picks the slot from misc.  No dtbo or vbmeta partition (the DTB is in
+# vendor_boot; AVB is off).  LineageOS Recovery is in vendor_boot.  No FBE, SELinux permissive.
+# Graphics: Mesa lima (GPU) + drm_hwcomposer + minigbm (see the graphics section).
+# Kernel: built from kernel/samsung/i9100 (android_kernel_samsung_i9100) with theseus_i9100_defconfig.
 
 DEVICE_PATH := device/samsung/i9100
-THESEUS_KERNEL_DIR ?= device/samsung/i9100-kernel
-
-# ---------------------------------------------------------------- boot device
-#   emmc  the internal eMMC with the 18-entry Theseus PIT (partitions
-#         boot_a/_b, vendor_boot_a/_b, misc, metadata, super, userdata after MODEM): the release
-#   sd    the 32 GB microSD card (config/sd-card-gpt.txt); the internal eMMC is off limits
-THESEUS_BOOT_DEVICE ?= emmc
-ifeq ($(filter emmc sd,$(THESEUS_BOOT_DEVICE)),)
-$(error THESEUS_BOOT_DEVICE must be emmc or sd, not "$(THESEUS_BOOT_DEVICE)")
-endif
-# The staged kernel's DTB must match: the sd DTB disables the eMMC controller, the emmc DTB keeps it
-# (input.txt in the kernel directory records which one it holds: THESEUS_ANDROID_EMMC=on|off)
-THESEUS_KERNEL_EMMC := $(strip $(shell sed -n 's/^THESEUS_ANDROID_EMMC=//p' $(THESEUS_KERNEL_DIR)/input.txt 2>/dev/null))
-ifneq ($(THESEUS_KERNEL_EMMC),$(if $(filter emmc,$(THESEUS_BOOT_DEVICE)),on,off))
-$(error THESEUS_BOOT_DEVICE=$(THESEUS_BOOT_DEVICE) needs a kernel staged with THESEUS_ANDROID_EMMC=$(if $(filter emmc,$(THESEUS_BOOT_DEVICE)),on,off); $(THESEUS_KERNEL_DIR) has "$(THESEUS_KERNEL_EMMC)")
-endif
 
 # ---------------------------------------------------------------- CPU (32-bit only)
 TARGET_ARCH := arm
@@ -76,8 +55,9 @@ AB_OTA_PARTITIONS := \
 TARGET_KERNEL_SOURCE := kernel/samsung/i9100
 TARGET_KERNEL_CONFIG := theseus_i9100_defconfig
 BOARD_KERNEL_IMAGE_NAME := zImage
-TARGET_FORCE_PREBUILT_KERNEL := true
-TARGET_PREBUILT_KERNEL := $(THESEUS_KERNEL_DIR)/zImage
+# Only the GT-I9100 DTB (arch/arm/boot/dts/samsung/), not every ARM board's
+TARGET_KERNEL_DTB := samsung/exynos4210-i9100.dtb
+TARGET_DTB_LIST_WILDCARD := samsung/exynos4210-i9100
 
 # Boot image v4 + vendor_boot, the format U-Boot's bootmeth_android loads.  For now the same
 # kernel + ramdisks boot through U-Boot's extlinux path instead
@@ -92,7 +72,6 @@ BOARD_MKBOOTIMG_ARGS += --header_version $(BOARD_BOOT_HEADER_VERSION)
 BOARD_MKBOOTIMG_ARGS += --kernel_offset $(BOARD_KERNEL_OFFSET) --ramdisk_offset $(BOARD_RAMDISK_OFFSET)
 BOARD_MKBOOTIMG_ARGS += --tags_offset $(BOARD_KERNEL_TAGS_OFFSET)
 BOARD_INCLUDE_DTB_IN_BOOTIMG := true
-BOARD_PREBUILT_DTBIMAGE_DIR := $(THESEUS_KERNEL_DIR)/dtb
 
 # Kernel command line.
 #   - ttySAC2: the S II's UART (micro-USB jig); harmless without one
@@ -103,11 +82,7 @@ BOARD_PREBUILT_DTBIMAGE_DIR := $(THESEUS_KERNEL_DIR)/dtb
 # Not set: bootconfig (the 6.12 kernel has no BOOT_CONFIG; init also reads androidboot.* here)
 BOARD_KERNEL_CMDLINE := console=ttySAC2,115200 loglevel=7 printk.devkmsg=on
 BOARD_KERNEL_CMDLINE += androidboot.hardware=i9100
-ifeq ($(THESEUS_BOOT_DEVICE),emmc)
 BOARD_KERNEL_CMDLINE += androidboot.boot_devices=soc/12510000.mmc
-else
-BOARD_KERNEL_CMDLINE += androidboot.boot_devices=soc/12530000.mmc
-endif
 BOARD_KERNEL_CMDLINE += androidboot.selinux=permissive
 BOARD_KERNEL_CMDLINE += sysctl.net.core.bpf_jit_enable=1
 # Fixed, made-up serial number (never the eMMC CID or the PSN).  With extlinux nothing passes
@@ -128,23 +103,24 @@ BOARD_KERNEL_CMDLINE += mem_sleep_default=s2idle
 # eMMC erase guard's line (theseus-mmc) from early boot should stay readable with dmesg
 BOARD_KERNEL_CMDLINE += log_buf_len=1M
 
-# Modules: staged and dependency-closed by stage-kernel.sh (uncompressed .ko files)
-# First stage (vendor ramdisk): the panel's SPI-GPIO bus, so the display can probe early.
-# In recovery mode the first stage loads only the recovery list (modules.load.recovery): panel,
-# keys, touchscreen; their files are in the vendor ramdisk too (vendor-ramdisk-modules.list).
-BOARD_VENDOR_RAMDISK_KERNEL_MODULES := \
-    $(addprefix $(THESEUS_KERNEL_DIR)/modules/,$(strip $(shell cat $(THESEUS_KERNEL_DIR)/vendor-ramdisk-modules.list 2>/dev/null)))
-BOARD_VENDOR_RAMDISK_KERNEL_MODULES_LOAD := $(strip $(shell cat $(THESEUS_KERNEL_DIR)/vendor-ramdisk-modules.load 2>/dev/null))
-BOARD_VENDOR_RAMDISK_RECOVERY_KERNEL_MODULES_LOAD := $(strip $(shell cat $(THESEUS_KERNEL_DIR)/vendor-ramdisk-recovery-modules.load 2>/dev/null))
+# Modules (vendor/lineage/build/tasks/kernel.mk; dependencies are collected automatically)
+TARGET_AUTO_COLLECT_KERNEL_MODULE_DEPS := true
+# First stage (vendor ramdisk), also what recovery loads: the panel's SPI-GPIO bus, so the display
+# probes early, and the keys and the touchscreen for recovery
+BOOT_KERNEL_MODULES := spi-bitbang spi-gpio gpio_keys atmel_mxt_ts
+BOARD_VENDOR_RAMDISK_KERNEL_MODULES_LOAD := $(BOOT_KERNEL_MODULES)
 # Second stage (/vendor/lib/modules, loaded by init.i9100.rc).  brcmfmac-wcc must be listed
 # explicitly: with STATIC_USERMODEHELPER the kernel cannot request_module() it by itself
-BOARD_VENDOR_KERNEL_MODULES := \
-    $(addprefix $(THESEUS_KERNEL_DIR)/modules/,$(strip $(shell cat $(THESEUS_KERNEL_DIR)/vendor-modules.list 2>/dev/null)))
-BOARD_VENDOR_KERNEL_MODULES_LOAD := $(strip $(shell cat $(THESEUS_KERNEL_DIR)/vendor-modules.load 2>/dev/null))
+BOARD_VENDOR_KERNEL_MODULES_LOAD := \
+    gpio_keys tm2-touchkey atmel_mxt_ts leds-max8997 \
+    cfg80211 brcmutil brcmfmac brcmfmac-wcc \
+    bluetooth btbcm hci_uart \
+    st_accel_i2c st_accel_spi st_gyro_i2c st_gyro_spi ak8975 exynos_adc ntc_thermistor \
+    exynos-rng s5p-sss s5p-g2d lz4 lzo-rle \
+    snd-soc-i2s snd-soc-ymu823 snd-soc-i9100-ymu823
 
 # ---------------------------------------------------------------- partitions
-# eMMC: the 18-entry Theseus A/B PIT; microSD: config/sd-card-gpt.txt.  Both use
-# the same names and sizes (the sizes below are per slot); only the device differs.  Everything
+# The 18-entry Theseus A/B PIT of the internal eMMC (the sizes below are per slot).  Everything
 # finds a partition by its GPT name (/dev/block/by-name), never by its unique GUID: the SBL builds
 # that GUID from only the first 8 characters of the name, so vendor_boot_a and vendor_boot_b share
 # one.  No root=PARTUUID, no by-partuuid.
@@ -158,7 +134,7 @@ BOARD_THESEUS_DYNAMIC_PARTITIONS_SIZE := 2145386496 # 2046 MiB
 BOARD_SUPER_PARTITION_GROUPS := theseus_dynamic_partitions
 BOARD_THESEUS_DYNAMIC_PARTITIONS_PARTITION_LIST := system system_ext product vendor odm
 # superinit/theseus_superinit.cpp writes this layout into an empty super (recovery): keep it in step
-ifneq ($(BOARD_SUPER_PARTITION_SIZE) $(BOARD_THESEUS_DYNAMIC_PARTITIONS_SIZE) $(BOARD_THESEUS_DYNAMIC_PARTITIONS_PARTITION_LIST),4294967296 2145386496 system system_ext product vendor odm)
+ifneq ($(strip $(BOARD_SUPER_PARTITION_SIZE) $(BOARD_THESEUS_DYNAMIC_PARTITIONS_SIZE) $(BOARD_THESEUS_DYNAMIC_PARTITIONS_PARTITION_LIST)),4294967296 2145386496 system system_ext product vendor odm)
 $(error the super layout changed: update superinit/theseus_superinit.cpp too)
 endif
 
@@ -208,8 +184,7 @@ BOARD_AVB_ENABLE := false
 
 # ---------------------------------------------------------------- SELinux, VINTF
 BOARD_VENDOR_SEPOLICY_DIRS += $(DEVICE_PATH)/sepolicy/vendor
-# How the internal eMMC is labelled depends on the boot device (sepolicy/emmc, sepolicy/sd)
-BOARD_VENDOR_SEPOLICY_DIRS += $(DEVICE_PATH)/sepolicy/$(THESEUS_BOOT_DEVICE)
+BOARD_VENDOR_SEPOLICY_DIRS += $(DEVICE_PATH)/sepolicy/emmc
 DEVICE_MANIFEST_FILE += $(DEVICE_PATH)/vintf/manifest.xml
 
 # ---------------------------------------------------------------- graphics: Mesa lima
