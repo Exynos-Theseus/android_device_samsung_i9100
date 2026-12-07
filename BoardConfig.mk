@@ -54,6 +54,7 @@ AB_OTA_PARTITIONS := \
 # ---------------------------------------------------------------- kernel
 TARGET_KERNEL_SOURCE := kernel/samsung/i9100
 TARGET_KERNEL_CONFIG := theseus_i9100_defconfig
+TARGET_KERNEL_CONFIG_EXT := $(DEVICE_PATH)/kernel/lz4.config
 BOARD_KERNEL_IMAGE_NAME := zImage
 # Only the GT-I9100 DTB (arch/arm/boot/dts/samsung/), not every ARM board's
 TARGET_KERNEL_DTB := samsung/exynos4210-i9100.dtb
