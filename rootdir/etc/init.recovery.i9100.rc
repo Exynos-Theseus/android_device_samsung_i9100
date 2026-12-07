@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (C) 2026 Wilson Ying <wilson@exynos-theseus.org>
+#
+# Exynos Theseus: recovery.  After the first install super is empty; give it an empty liblp
+# table before anything (adb sideload, update_engine) needs one.  The program writes only on the
+# 18-entry Theseus layout with the eMMC erase guard active (superinit/theseus_superinit.cpp).
+
+on boot
+    exec u:r:recovery:s0 root root -- /system/bin/theseus_superinit

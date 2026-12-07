@@ -124,6 +124,9 @@ BOARD_KERNEL_CMDLINE += firmware_class.path=/vendor/firmware
 # powered and does not take that path.  The devices still suspend (Wi-Fi stays powered,
 # keep-power-in-suspend in the kernel DTS).
 BOARD_KERNEL_CMDLINE += mem_sleep_default=s2idle
+# A larger kernel log buffer: Android's boot fills the default one in a few minutes, and the
+# eMMC erase guard's line (theseus-mmc) from early boot should stay readable with dmesg
+BOARD_KERNEL_CMDLINE += log_buf_len=1M
 
 # Modules: staged and dependency-closed by stage-kernel.sh (uncompressed .ko files)
 # First stage (vendor ramdisk): the panel's SPI-GPIO bus, so the display can probe early.
@@ -154,6 +157,10 @@ BOARD_SUPER_PARTITION_SIZE := 4294967296            # 4096 MiB
 BOARD_THESEUS_DYNAMIC_PARTITIONS_SIZE := 2145386496 # 2046 MiB
 BOARD_SUPER_PARTITION_GROUPS := theseus_dynamic_partitions
 BOARD_THESEUS_DYNAMIC_PARTITIONS_PARTITION_LIST := system system_ext product vendor odm
+# superinit/theseus_superinit.cpp writes this layout into an empty super (recovery): keep it in step
+ifneq ($(BOARD_SUPER_PARTITION_SIZE) $(BOARD_THESEUS_DYNAMIC_PARTITIONS_SIZE) $(BOARD_THESEUS_DYNAMIC_PARTITIONS_PARTITION_LIST),4294967296 2145386496 system system_ext product vendor odm)
+$(error the super layout changed: update superinit/theseus_superinit.cpp too)
+endif
 
 TARGET_COPY_OUT_SYSTEM_EXT := system_ext
 TARGET_COPY_OUT_PRODUCT := product

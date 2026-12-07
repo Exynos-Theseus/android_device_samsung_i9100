@@ -43,6 +43,15 @@ PRODUCT_PACKAGES += \
 PRODUCT_PACKAGES_DEBUG += \
     update_engine_client
 
+# First install: after Odin's Re-Partition super has no liblp table and update_engine_sideload
+# cannot install into it.  Recovery writes an empty table first (superinit/theseus_superinit.cpp,
+# only on the 18-entry Theseus layout with the eMMC erase guard active), so the install is
+# Odin -> recovery -> Format data -> adb sideload, with no fastboot step.
+PRODUCT_PACKAGES += \
+    theseus_superinit
+PRODUCT_COPY_FILES += \
+    device/samsung/i9100/rootdir/etc/init.recovery.i9100.rc:$(TARGET_COPY_OUT_RECOVERY)/root/init.recovery.i9100.rc
+
 # Postinstall after an OTA: otapreopt_script compiles the new slot's apps before the reboot.
 # Optional (the OTA succeeds when it fails); with everything dexpreopted at build time it has
 # little to do.  Must be set here, not in BoardConfig.mk: Lineage's common.mk (inherited after

@@ -1,0 +1,18 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2026 Wilson Ying <wilson@exynos-theseus.org>
+
+// Recovery only: writes an empty liblp table to an empty super (theseus_superinit.cpp)
+cc_binary {
+    name: "theseus_superinit",
+    recovery: true,
+    srcs: ["theseus_superinit.cpp"],
+    shared_libs: [
+        "libbase",
+        "liblog",
+        "liblp",
+    ],
+    cflags: [
+        "-Wall",
+        "-Werror",
+    ],
+}
