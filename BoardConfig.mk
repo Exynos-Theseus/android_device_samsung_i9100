@@ -118,7 +118,8 @@ BOARD_VENDOR_KERNEL_MODULES_LOAD := \
     bluetooth btbcm hci_uart \
     st_accel_i2c st_accel_spi st_gyro_i2c st_gyro_spi ak8975 exynos_adc ntc_thermistor \
     exynos-rng s5p-sss s5p-g2d lz4 lzo-rle \
-    snd-soc-i2s snd-soc-ymu823 snd-soc-i9100-ymu823
+    snd-soc-i2s snd-soc-ymu823 snd-soc-i9100-ymu823 \
+    wwan samsung_xmm626x
 
 # ---------------------------------------------------------------- partitions
 # The 18-entry Theseus A/B PIT of the internal eMMC (the sizes below are per slot).  Everything

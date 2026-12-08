@@ -1,0 +1,80 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (C) 2026 Wilson Ying <wilson@exynos-theseus.org>
+#
+# Exynos Theseus: the modem (hardware/theseus/radio). Each program gets only its part:
+#   theseus_nvcopy   reads EFS (read-only, BLKROSET), writes the working copy once
+#   theseus_modemd   reads MODEM (read-only, BLKROSET), stages the image, drives the driver
+#   theseus_rfsd     the working copy and the RFS port
+#   hal_radio_default (radio HAL) the FMT port
+# The block devices are labelled in ../emmc/file_contexts (eMMC build only; the microSD build has
+# no eMMC nodes at all).
+
+type theseus_efs_block_device, dev_type;
+type theseus_modem_block_device, dev_type;
+type theseus_modem_fmt_device, dev_type;
+type theseus_modem_rfs_device, dev_type;
+type sysfs_theseus_modem, sysfs_type, fs_type;
+type theseus_modem_fw_file, file_type;
+type theseus_radio_data_file, file_type, data_file_type;
+vendor_internal_prop(vendor_theseus_modem_prop)
+
+# ---- theseus_modemd
+type theseus_modemd, domain;
+type theseus_modemd_exec, exec_type, vendor_file_type, file_type;
+init_daemon_domain(theseus_modemd)
+
+allow theseus_modemd self:global_capability_class_set { sys_admin chown };
+allow theseus_modemd theseus_modem_block_device:blk_file { open read getattr ioctl };
+allowxperm theseus_modemd theseus_modem_block_device:blk_file ioctl { BLKGETSIZE64 BLKROSET BLKROGET };
+allow theseus_modemd vendor_file:dir r_dir_perms;
+r_dir_file(theseus_modemd, sysfs)
+allow theseus_modemd sysfs_theseus_modem:file rw_file_perms;
+allow theseus_modemd theseus_modem_fw_file:dir rw_dir_perms;
+allow theseus_modemd theseus_modem_fw_file:file create_file_perms;
+allow theseus_modemd mnt_vendor_file:dir search;
+allow theseus_modemd theseus_radio_data_file:dir r_dir_perms;
+allow theseus_modemd theseus_radio_data_file:file { r_file_perms setattr };
+allow theseus_modemd vendor_data_file:dir search;
+domain_auto_trans(theseus_modemd, theseus_nvcopy_exec, theseus_nvcopy)
+set_prop(theseus_modemd, vendor_theseus_modem_prop)
+
+# ---- theseus_nvcopy (only ever started by theseus_modemd)
+type theseus_nvcopy, domain;
+type theseus_nvcopy_exec, exec_type, vendor_file_type, file_type;
+
+allow theseus_nvcopy self:global_capability_class_set sys_admin;
+allow theseus_nvcopy theseus_efs_block_device:blk_file { open read getattr ioctl };
+allowxperm theseus_nvcopy theseus_efs_block_device:blk_file ioctl { BLKGETSIZE64 BLKROSET BLKROGET };
+r_dir_file(theseus_nvcopy, sysfs)
+allow theseus_nvcopy vendor_data_file:dir search;
+allow theseus_nvcopy theseus_radio_data_file:dir rw_dir_perms;
+allow theseus_nvcopy theseus_radio_data_file:file create_file_perms;
+allow theseus_nvcopy theseus_modemd:fd use;
+
+# ---- theseus_rfsd
+type theseus_rfsd, domain;
+type theseus_rfsd_exec, exec_type, vendor_file_type, file_type;
+init_daemon_domain(theseus_rfsd)
+
+allow theseus_rfsd theseus_modem_rfs_device:chr_file rw_file_perms;
+allow theseus_rfsd vendor_data_file:dir search;
+allow theseus_rfsd theseus_radio_data_file:dir rw_dir_perms;
+allow theseus_rfsd theseus_radio_data_file:file create_file_perms;
+
+# ---- the radio HAL
+allow hal_radio_default theseus_modem_fmt_device:chr_file rw_file_perms;
+get_prop(hal_radio_default, vendor_theseus_modem_prop)
+
+# ---- the kernel loads the staged image (request_firmware, through the /vendor/firmware link)
+allow kernel theseus_modem_fw_file:file r_file_perms;
+allow kernel mnt_vendor_file:dir search;
+allow kernel theseus_modem_fw_file:dir search;
+allow kernel vendor_file:lnk_file read;
+
+# ---- with SELinux enforcing (not yet, see device.te): nobody else reads EFS or MODEM, nobody
+# writes them. Kept as comments until the build shows which base-policy domains already have
+# blanket block-device access (a conflicting neverallow breaks the build).
+# neverallow { domain -theseus_nvcopy } theseus_efs_block_device:blk_file { open read };
+# neverallow { domain -theseus_modemd } theseus_modem_block_device:blk_file { open read };
+# neverallow * { theseus_efs_block_device theseus_modem_block_device }:blk_file { write append };
+# neverallow { domain -theseus_modemd -theseus_nvcopy -theseus_rfsd } theseus_radio_data_file:file write;

@@ -3,6 +3,7 @@
 #
 # Exynos Theseus: Galaxy S II (GT-I9100) vendor init
 import /vendor/etc/init/hw/init.i9100.usb.rc
+import /vendor/etc/init/hw/init.i9100.radio.rc
 
 on early-init
     # Second-stage kernel modules (/vendor/lib/modules/modules.load, generated from

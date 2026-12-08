@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (C) 2026 Wilson Ying <wilson@exynos-theseus.org>
+#
+# theseus_modemd's state: starting, online, crashed, stopped, failed
+vendor.theseus.modem.state   u:object_r:vendor_theseus_modem_prop:s0 exact enum starting online crashed stopped failed

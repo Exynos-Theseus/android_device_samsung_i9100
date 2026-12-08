@@ -19,3 +19,7 @@
 
 # Bluetooth HAL (android.hardware.bluetooth-service.default runs as bluetooth): rfkill unblock
 /dev/rfkill                    0660   root       bluetooth
+
+# Modem (samsung_xmm626x WWAN ports): FMT for the radio HAL, RFS for theseus_rfsd (both radio)
+/dev/wwan0sipc0                0660   radio      radio
+/dev/wwan0sipcrfs0             0660   radio      radio

@@ -19,6 +19,7 @@ PRODUCT_COPY_FILES += \
     device/samsung/i9100/rootdir/etc/fstab.i9100:$(TARGET_COPY_OUT_VENDOR)/etc/fstab.i9100 \
     device/samsung/i9100/rootdir/etc/init.i9100.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/hw/init.i9100.rc \
     device/samsung/i9100/rootdir/etc/init.i9100.usb.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/hw/init.i9100.usb.rc \
+    device/samsung/i9100/rootdir/etc/init.i9100.radio.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/hw/init.i9100.radio.rc \
     device/samsung/i9100/rootdir/etc/ueventd.i9100.rc:$(TARGET_COPY_OUT_VENDOR)/etc/ueventd.rc
 
 # modprobe for the second-stage module list (init.i9100.rc)
@@ -231,6 +232,21 @@ PRODUCT_VENDOR_PROPERTIES += \
 # the system build.prop, which init loads with its own (init) context.
 PRODUCT_SYSTEM_PROPERTIES += \
     sys.use_memfd=true
+
+# ---------------------------------------------------------------- modem (XMM6260)
+# hardware/theseus/radio: the boot flow and supervisor (theseus_modemd, with theseus_nvcopy for
+# the one-time NV working copy from EFS), the RFS service, the machine description, the link
+# request_firmware() follows to the staged image, and the AIDL radio HAL (five services on
+# AOSP's minimal radio library: config, data, modem, network, sim; no voice or messaging).
+# Telephony features (frameworks/native/data/etc) are not declared here: which ones a modem
+# without calls or SMS may declare is to be checked on the build machine.
+PRODUCT_PACKAGES += \
+    theseus_modemd \
+    theseus_nvcopy \
+    theseus_rfsd \
+    modem-i9100.conf \
+    theseus_modem_firmware_link \
+    android.hardware.radio-service.theseus
 
 # ---------------------------------------------------------------- USB (adb over configfs)
 PRODUCT_VENDOR_PROPERTIES += \

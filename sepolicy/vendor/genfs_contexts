@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (C) 2026 Wilson Ying <wilson@exynos-theseus.org>
+#
+# The modem driver's attributes: nv_data, control, state (theseus_radio.te)
+genfscon sysfs /devices/platform/modem u:object_r:sysfs_theseus_modem:s0

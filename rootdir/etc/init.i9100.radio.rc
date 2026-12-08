@@ -1,0 +1,46 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (C) 2026 Wilson Ying <wilson@exynos-theseus.org>
+#
+# Exynos Theseus: the XMM6260 modem (hardware/theseus/radio). The kernel modules wwan and samsung_xmm626x are loaded with the others
+# (modules.load). theseus_modemd makes the NV working copy from EFS once (read-only), stages the
+# modem image from the MODEM partition (read-only, sha256 list), boots the modem and publishes
+# vendor.theseus.modem.state; the RFS service and the radio HAL follow that property.
+# EFS is never mounted; no NV is written anywhere but /data/vendor/radio.
+
+on init
+    # the staged modem image (tmpfs); /vendor/firmware/samsung/i9100/modem.bin links here
+    mkdir /mnt/vendor/theseus_modem 0700 root root
+
+on post-fs-data
+    # the NV working copy and its .prev; only the radio user (RFS service) writes here
+    mkdir /data/vendor/radio 0770 radio radio
+    start vendor.theseus_modemd
+
+service vendor.theseus_modemd /vendor/bin/theseus_modemd -c /vendor/etc/theseus/modem-i9100.conf
+    class main
+    user root
+    group root radio
+    # SYS_ADMIN: BLKROSET on EFS and MODEM; CHOWN: the new working copy belongs to radio
+    capabilities SYS_ADMIN CHOWN
+    disabled
+    # it exits only when it must not go on (state "stopped" or "failed"): do not restart it
+    oneshot
+
+service vendor.theseus_rfsd /vendor/bin/theseus_rfsd -d /data/vendor/radio
+    class main
+    user radio
+    group radio
+    capabilities
+    disabled
+
+on property:vendor.theseus.modem.state=online
+    start vendor.theseus_rfsd
+
+on property:vendor.theseus.modem.state=crashed
+    stop vendor.theseus_rfsd
+
+on property:vendor.theseus.modem.state=stopped
+    stop vendor.theseus_rfsd
+
+on property:vendor.theseus.modem.state=failed
+    stop vendor.theseus_rfsd
