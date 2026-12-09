@@ -137,6 +137,19 @@ PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.hardware.sensor.compass.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.compass.xml \
     frameworks/native/data/etc/android.hardware.sensor.gyroscope.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.gyroscope.xml
 
+# ---------------------------------------------------------------- camera
+# Rear M-5MOLS and front S5K5BAF through the exynos4-is media device (camera/: the AOSP external
+# camera HAL adapted to the built-in cameras, provider "internal/0")
+PRODUCT_PACKAGES += \
+    android.hardware.camera.provider-theseus-service \
+    theseus_camera.conf \
+    theseus_camera_hal.xml
+PRODUCT_PACKAGES_DEBUG += \
+    theseus_camtest
+PRODUCT_COPY_FILES += \
+    frameworks/native/data/etc/android.hardware.camera.autofocus.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.camera.autofocus.xml \
+    frameworks/native/data/etc/android.hardware.camera.front.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.camera.front.xml
+
 # ---------------------------------------------------------------- vibrator
 # MAX8997 haptic LRA through the kernel's force-feedback input device (vibrator/)
 PRODUCT_PACKAGES += \

@@ -120,6 +120,11 @@ BOARD_VENDOR_KERNEL_MODULES_LOAD := \
     exynos-rng s5p-sss s5p-g2d lz4 lzo-rle \
     snd-soc-i2s snd-soc-ymu823 snd-soc-i9100-ymu823 \
     wwan samsung_xmm626x
+# Camera sensors (the FIMC and CSIS are built in).  Only with a kernel that has the M-5MOLS driver
+# (mainline removed it): otherwise the module would be missing.
+ifneq ($(wildcard $(TARGET_KERNEL_SOURCE)/drivers/media/i2c/m5mols/Kconfig),)
+BOARD_VENDOR_KERNEL_MODULES_LOAD += m5mols s5k5baf
+endif
 
 # ---------------------------------------------------------------- partitions
 # The 18-entry Theseus A/B PIT of the internal eMMC (the sizes below are per slot).  Everything

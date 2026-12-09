@@ -23,3 +23,8 @@
 # Modem (samsung_xmm626x WWAN ports): FMT for the radio HAL, RFS for theseus_rfsd (both radio)
 /dev/wwan0sipc0                0660   radio      radio
 /dev/wwan0sipcrfs0             0660   radio      radio
+# Camera HAL (android.hardware.camera.provider-theseus-service runs as cameraserver, group camera):
+# the capture nodes, the media controller and the sub-devices (pad formats, auto focus controls)
+/dev/video*                    0660   system     camera
+/dev/media*                    0660   system     camera
+/dev/v4l-subdev*               0660   system     camera

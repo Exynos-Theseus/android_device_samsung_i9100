@@ -1,0 +1,109 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2026 Wilson Ying <wilson@exynos-theseus.org>
+//
+// Exynos Theseus: GT-I9100 camera HAL (AIDL android.hardware.camera.provider, "internal/0").
+// core/: media controller pipeline + V4L2 streaming, no Android dependencies (unit tests:
+// tests/run.sh).  hal/: the AOSP external camera HAL (hardware/interfaces camera/device/default
+// and camera/provider/default) adapted to the built-in cameras, built as one vendor binary.
+
+cc_library_static {
+    name: "libtheseus_camera_core",
+    vendor: true,
+    srcs: [
+        "core/camera.cpp",
+        "core/capture.cpp",
+        "core/config.cpp",
+        "core/io.cpp",
+        "core/media.cpp",
+    ],
+    export_include_dirs: ["core/include"],
+    cflags: [
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+    ],
+}
+
+cc_binary {
+    name: "android.hardware.camera.provider-theseus-service",
+    vendor: true,
+    relative_install_path: "hw",
+    compile_multilib: "first",
+    defaults: [
+        "android.hardware.graphics.common-ndk_shared",
+        "hidl_defaults",
+    ],
+    local_include_dirs: ["hal"],
+    srcs: [
+        "hal/ExternalCameraDevice.cpp",
+        "hal/ExternalCameraDeviceSession.cpp",
+        "hal/ExternalCameraProvider.cpp",
+        "hal/ExternalCameraUtils.cpp",
+        "hal/convert.cpp",
+        "hal/external-service.cpp",
+    ],
+    shared_libs: [
+        "android.hardware.camera.common-V1-ndk",
+        "android.hardware.camera.device-V1-ndk",
+        "android.hardware.camera.provider-V1-ndk",
+        "android.hardware.graphics.allocator-V2-ndk",
+        "android.hardware.graphics.mapper@2.0",
+        "android.hardware.graphics.mapper@3.0",
+        "android.hardware.graphics.mapper@4.0",
+        "android.hidl.allocator@1.0",
+        "android.hidl.memory@1.0",
+        "libbase",
+        "libbinder_ndk",
+        "libcamera_metadata",
+        "libcutils",
+        "libexif",
+        "libfmq",
+        "libgralloctypes",
+        "libhardware",
+        "libhidlbase",
+        "libhidlmemory",
+        "libjpeg",
+        "liblog",
+        "libsync",
+        "libtinyxml2",
+        "libutils",
+        "libui",
+        "libyuv",
+    ],
+    static_libs: [
+        "android.hardware.camera.common@1.0-helper",
+        "libaidlcommonsupport",
+        "libtheseus_camera_core",
+    ],
+    header_libs: [
+        "media_plugin_headers",
+    ],
+    init_rc: ["hal/android.hardware.camera.provider-theseus-service.rc"],
+    vintf_fragments: ["hal/android.hardware.camera.provider-theseus.xml"],
+}
+
+prebuilt_etc {
+    name: "theseus_camera.conf",
+    vendor: true,
+    src: "config/theseus_camera.conf",
+}
+
+prebuilt_etc {
+    name: "theseus_camera_hal.xml",
+    vendor: true,
+    src: "config/theseus_camera_hal.xml",
+}
+
+// Runs the core on the phone without the HAL (userdebug/eng only):
+//   theseus_camtest /vendor/etc/theseus_camera.conf <id> <W>x<H> <frames> <out.yuyv> [af]
+cc_binary {
+    name: "theseus_camtest",
+    vendor: true,
+    srcs: ["tools/camtest.cpp"],
+    static_libs: ["libtheseus_camera_core"],
+    cflags: [
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+    ],
+}

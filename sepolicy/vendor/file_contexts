@@ -34,3 +34,8 @@
 /dev/wwan0sipcrfs0                                        u:object_r:theseus_modem_rfs_device:s0
 /data/vendor/radio(/.*)?                                  u:object_r:theseus_radio_data_file:s0
 /mnt/vendor/theseus_modem(/.*)?                           u:object_r:theseus_modem_fw_file:s0
+# Camera (camera/): the provider, and the media controller and sub-device nodes it programs
+# (AOSP labels only /dev/video*)
+/vendor/bin/hw/android\.hardware\.camera\.provider-theseus-service   u:object_r:hal_camera_default_exec:s0
+/dev/media[0-9]+                u:object_r:video_device:s0
+/dev/v4l-subdev[0-9]+           u:object_r:video_device:s0

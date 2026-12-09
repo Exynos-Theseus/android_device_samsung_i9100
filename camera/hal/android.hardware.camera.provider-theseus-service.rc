@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (C) 2026 Wilson Ying <wilson@exynos-theseus.org>
+#
+# Exynos Theseus: built-in camera provider (from AOSP
+# android.hardware.camera.provider-V1-external-service.rc; "internal/0", no usb group)
+service vendor.camera-provider-theseus /vendor/bin/hw/android.hardware.camera.provider-theseus-service
+    interface aidl android.hardware.camera.provider.ICameraProvider/internal/0
+    class hal
+    user cameraserver
+    group audio camera input drmrpc
+    ioprio rt 4
+    capabilities SYS_NICE
+    task_profiles CameraServiceCapacity MaxPerformance

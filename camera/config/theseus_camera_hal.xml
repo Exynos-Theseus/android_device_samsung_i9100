@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- Copyright (C) 2026 Wilson Ying <wilson@exynos-theseus.org> -->
+<!-- Exynos Theseus: the AOSP external camera HAL settings the built-in camera HAL still uses
+     (ExternalCameraUtils.cpp loadFromCfg).  The cameras themselves are in theseus_camera.conf;
+     the orientation here is replaced per camera.  Four V4L2 buffers at every frame rate (the
+     front camera runs at 10-15 fps, and two buffers stall the FIMC between requests); 1600x1200
+     YUYV is 3.84 MB per buffer. -->
+<ExternalCamera>
+    <Provider>
+        <!-- Must be present (empty): loadFromCfg() stops before <Device> without it. -->
+        <ignore/>
+    </Provider>
+    <Device>
+        <MaxJpegBufferSize bytes="5242880"/>
+        <NumVideoBuffers count="4"/>
+        <NumStillBuffers count="4"/>
+    </Device>
+</ExternalCamera>
