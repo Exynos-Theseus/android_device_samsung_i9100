@@ -251,15 +251,23 @@ PRODUCT_SYSTEM_PROPERTIES += \
 # the one-time NV working copy from EFS), the RFS service, the machine description, the link
 # request_firmware() follows to the staged image, and the AIDL radio HAL (five services on
 # AOSP's minimal radio library: config, data, modem, network, sim; no voice or messaging).
-# Telephony features (frameworks/native/data/etc) are not declared here: which ones a modem
-# without calls or SMS may declare is to be checked on the build machine.
+# Telephony features: only the data-only set (frameworks/native/data/etc/
+# android.hardware.telephony.data.xml = telephony, radio.access, subscription, data). Not the
+# GSM set, which adds calling, messaging and telecom: voice and SMS stay unregistered.
+# Mobile data: the HAL makes rmnetN on wwan0 per data call (rtnetlink, NET_ADMIN in its rc);
+# the base policy already allows that to hal_radio_default (hal_telephony_server, net_domain).
+# theseus_radio_report: the tester's whitelisted report (run as root over adb).
 PRODUCT_PACKAGES += \
     theseus_modemd \
     theseus_nvcopy \
     theseus_rfsd \
     modem-i9100.conf \
     theseus_modem_firmware_link \
-    android.hardware.radio-service.theseus
+    android.hardware.radio-service.theseus \
+    theseus_radio_report
+
+PRODUCT_COPY_FILES += \
+    frameworks/native/data/etc/android.hardware.telephony.data.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.telephony.data.xml
 
 # ---------------------------------------------------------------- USB (adb over configfs)
 PRODUCT_VENDOR_PROPERTIES += \
