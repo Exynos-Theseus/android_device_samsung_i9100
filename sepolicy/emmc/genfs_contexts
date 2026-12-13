@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (C) 2026 Wilson Ying <wilson@exynos-theseus.org>
+#
+# The internal eMMC's host and everything below it (mmc_host, the card, block/mmcblk0 and its
+# partitions, queue/): recovery's theseus_superinit reads the size, the partition start and the
+# guard's discard and write-zeroes limits here (../vendor/recovery.te).  The type is a sysfs_type,
+# so domains allowed every sysfs_type keep their access; only rules written for the plain sysfs
+# label stop applying (none in this tree).
+genfscon sysfs /devices/platform/soc/12510000.mmc u:object_r:sysfs_theseus_emmc:s0

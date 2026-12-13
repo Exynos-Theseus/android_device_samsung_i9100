@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (C) 2026 Wilson Ying <wilson@exynos-theseus.org>
+#
+# Exynos Theseus: recovery.  theseus_superinit (init.recovery.i9100.rc, runs in the recovery domain)
+# checks the eMMC before it writes an empty liblp table to super:
+#   /sys/block/mmcblk0 -> ../devices/platform/soc/12510000.mmc/.../block/mmcblk0   (sysfs_block link)
+#     size, queue/discard_max_bytes, queue/write_zeroes_max_bytes  (sysfs_theseus_emmc, ../emmc/genfs_contexts)
+#   /sys/class/block/mmcblk0p<N>/start                (sysfs link into the same tree)
+# Read-only, and only in the recovery policy.
+type sysfs_theseus_emmc, fs_type, sysfs_type;
+
+recovery_only(`
+  allow recovery sysfs_block:dir search;
+  allow recovery sysfs_block:lnk_file read;
+  allow recovery sysfs_theseus_emmc:dir search;
+  allow recovery sysfs_theseus_emmc:file r_file_perms;
+')
