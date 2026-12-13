@@ -55,6 +55,11 @@ AB_OTA_PARTITIONS := \
 TARGET_KERNEL_SOURCE := kernel/samsung/i9100
 TARGET_KERNEL_CONFIG := theseus_i9100_defconfig
 TARGET_KERNEL_CONFIG_EXT := $(DEVICE_PATH)/kernel/lz4.config
+# Kernel release 6.12.117-theseus (CONFIG_LOCALVERSION, LOCALVERSION_AUTO off).  With LOCALVERSION
+# unset, scripts/setlocalversion appends "+" whenever the tree is not at an annotated release tag,
+# which the kernel repo never is; setting it to an empty value (Documentation: "make LOCALVERSION=")
+# drops only the "+".  BoardConfigKernel.mk adds these flags to every kernel make invocation.
+TARGET_KERNEL_ADDITIONAL_FLAGS += LOCALVERSION=
 BOARD_KERNEL_IMAGE_NAME := zImage
 # Only the GT-I9100 DTB (arch/arm/boot/dts/samsung/), not every ARM board's
 TARGET_KERNEL_DTB := samsung/exynos4210-i9100.dtb
