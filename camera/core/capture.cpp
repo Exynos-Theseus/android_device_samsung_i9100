@@ -16,6 +16,10 @@ namespace {
 constexpr uint32_t kMaxBuffers = 32;
 }  // namespace
 
+bool isCompressedFormat(uint32_t fourcc) {
+    return fourcc == V4L2_PIX_FMT_JPEG || fourcc == V4L2_PIX_FMT_MJPEG;
+}
+
 uint32_t packedBytesPerPixel(uint32_t fourcc) {
     switch (fourcc) {
         case V4L2_PIX_FMT_YUYV:
@@ -77,8 +81,9 @@ uint32_t Capture::bufType() const {
 
 int Capture::setFormat(uint32_t fourcc, uint32_t width, uint32_t height, StreamFormat* out) {
     if (mFd < 0) return -EBADF;
+    const bool compressed = isCompressedFormat(fourcc);
     uint32_t bpp = packedBytesPerPixel(fourcc);
-    if (bpp == 0 || width == 0 || height == 0) return -EINVAL;
+    if ((bpp == 0 && !compressed) || width == 0 || height == 0) return -EINVAL;
     struct v4l2_format f;
     std::memset(&f, 0, sizeof(f));
     f.type = bufType();
@@ -113,6 +118,13 @@ int Capture::setFormat(uint32_t fourcc, uint32_t width, uint32_t height, StreamF
         got.sizeImage = f.fmt.pix.sizeimage;
     }
     if (got.fourcc != fourcc || got.width != width || got.height != height) return -EINVAL;
+    if (compressed) {
+        // The driver sizes the buffer (for JPEG from the sensor's frame descriptor).
+        if (got.sizeImage == 0 || got.sizeImage > kMaxCompressedBytes) return -EINVAL;
+        mFormat = got;
+        if (out) *out = got;
+        return 0;
+    }
     if (got.bytesPerLine < width * bpp) return -EINVAL;
     if (static_cast<uint64_t>(got.sizeImage) <
         static_cast<uint64_t>(got.bytesPerLine) * height)

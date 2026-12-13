@@ -6,6 +6,10 @@
 // Sets the pipeline for the mode, streams <frames> frames, writes the last
 // one (packed YUYV) to <out.yuyv> and prints the frame rate.  With "af" it
 // starts auto focus after the first frames and prints the focus state.
+//   theseus_camtest <conf> <camera id> still <W>x<H> <out.jpg>
+// Takes one JPEG in the sensor's capture mode (a "still" size of the camera),
+// writes it to <out.jpg>, then streams 10 preview frames of the first mode to
+// show preview works again afterwards.
 
 #include <errno.h>
 #include <fcntl.h>
@@ -26,6 +30,7 @@
 #include "theseus/camera/camera.h"
 #include "theseus/camera/capture.h"
 #include "theseus/camera/config.h"
+#include "theseus/camera/still.h"
 
 using namespace theseus::camera;
 
@@ -55,7 +60,69 @@ int fail(const char* what, int r) {
 
 }  // namespace
 
+static int still(const CameraSpec& spec, const char* size, const char* out) {
+    unsigned w = 0, h = 0;
+    if (std::sscanf(size, "%ux%u", &w, &h) != 2) return 2;
+    Camera cam(systemIo(), spec);
+    int r = cam.prepare();
+    if (r < 0) return fail("prepare", r);
+    if (cam.findStill(w, h) == nullptr) {
+        std::fprintf(stderr, "camtest: %ux%u is not a still of camera %d\n", w, h, spec.id);
+        return 2;
+    }
+    Capture cap(systemIo());
+    r = cap.open(cam.videoPath());
+    if (r < 0) return fail("open video", r);
+    std::vector<uint8_t> jpeg;
+    double t0 = now();
+    r = captureStill(systemIo(), cam, cap, w, h, &jpeg);
+    double t1 = now();
+    if (r < 0) return fail("still", r);
+    std::printf("still %ux%u: %zu bytes in %.2f s\n", w, h, jpeg.size(), t1 - t0);
+    int fd = ::open(out, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd < 0) return fail("create output", -errno);
+    bool ok = write(fd, jpeg.data(), jpeg.size()) == static_cast<ssize_t>(jpeg.size());
+    ::close(fd);
+    if (!ok) return fail("write", -EIO);
+
+    // Preview again (the ISP is back in its parameter mode after STREAMOFF).
+    const Mode& m = spec.modes.front();
+    r = cam.configure(m);
+    if (r < 0) return fail("configure preview", r);
+    StreamFormat sf;
+    r = cap.setFormat(spec.pixelFormat, m.width, m.height, &sf);
+    if (r < 0) return fail("S_FMT preview", r);
+    r = cap.start(4, nullptr);
+    if (r < 0) return fail("STREAMON preview", r);
+    int got = 0, errors = 0;
+    for (; got < 10; ++got) {
+        Dequeued d;
+        r = cap.dequeue(&d, 3000);
+        if (r < 0) break;
+        if (d.error) errors++;
+        cap.queue(d.index);
+    }
+    cap.stop();
+    std::printf("preview %ux%u after the still: frames %d errors %d\n", m.width, m.height, got,
+                errors);
+    return got == 10 && errors == 0 ? 0 : 1;
+}
+
 int main(int argc, char** argv) {
+    if (argc == 6 && std::strcmp(argv[3], "still") == 0) {
+        std::ifstream in(argv[1]);
+        std::stringstream ss;
+        ss << in.rdbuf();
+        Config cfg;
+        std::string err;
+        if (!parseConfig(ss.str(), &cfg, &err)) {
+            std::fprintf(stderr, "camtest: %s: %s\n", argv[1], err.c_str());
+            return 1;
+        }
+        const CameraSpec* spec = cfg.find(std::atoi(argv[2]));
+        if (spec == nullptr) return 2;
+        return still(*spec, argv[4], argv[5]);
+    }
     if (argc != 6 && argc != 7) {
         std::fprintf(stderr, "usage: %s conf id WxH frames out.yuyv [af]\n", argv[0]);
         return 2;

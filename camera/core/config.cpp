@@ -16,9 +16,15 @@
 //   compose <entity:pad> sensor|output    VIDIOC_SUBDEV_S_SELECTION (compose target)
 //   crop <entity:pad> sensor|output       VIDIOC_SUBDEV_S_SELECTION (crop target)
 //   mode <W>x<H> sensor <W>x<H> fps <N>
+//   still <W>x<H>               still capture size (compressed frames from the sensor); repeatable
+//   still_pixel <fourcc>        pixel format on the video node for stills (JPEG)
+//   still_mbus <code>           media bus code for "fmt" steps in still capture (JPEG_1X8)
 //   focus <entity>              entity with V4L2_CID_AUTO_FOCUS_START/STATUS
 //   min_focus <diopters>
 //   model <text...>
+//   cost <0..100>               resource cost (default 100: no other camera can be open with it)
+//   conflict <id>               a camera that cannot be open at the same time (both must list
+//                               each other); repeatable
 //   end
 
 #include "theseus/camera/config.h"
@@ -92,6 +98,7 @@ uint32_t mbusCodeFromString(const std::string& s) {
     // (include/uapi/linux/media-bus-format.h).
     if (s == "UYVY8_2X8") return 0x2006;
     if (s == "VYUY8_2X8") return 0x2007;
+    if (s == "JPEG_1X8") return 0x4001;
     if (s == "YUYV8_2X8") return 0x2008;
     if (s == "YVYU8_2X8") return 0x2009;
     if (s.size() > 2 && s[0] == '0' && (s[1] == 'x' || s[1] == 'X')) {
@@ -155,6 +162,18 @@ bool parseConfig(const std::string& text, Config* out, std::string* error) {
             for (const auto& s : cur.steps)
                 if (s.kind == Step::Kind::Format) hasFmt = true;
             if (hasFmt && cur.mbusCode == 0) return fail("fmt step without mbus");
+            if (cur.stills.empty() != (cur.stillPixelFormat == 0))
+                return fail("still needs still_pixel (and still_pixel needs a still)");
+            if (!cur.stills.empty() && hasFmt && cur.stillMbusCode == 0)
+                return fail("still with fmt steps needs still_mbus");
+            if (cur.stills.empty() && cur.stillMbusCode != 0) return fail("still_mbus without still");
+            // A preview size stays a preview size (its JPEG comes from preview frames, so a
+            // still during recording does not stop the stream).
+            for (const auto& st : cur.stills)
+                for (const auto& m : cur.modes)
+                    if (st.width == m.width && st.height == m.height)
+                        return fail("still " + std::to_string(st.width) + "x" +
+                                    std::to_string(st.height) + " is also a mode");
             if (!cur.focus.empty() && cur.minFocusDistance <= 0.f)
                 return fail("focus without min_focus");
             cfg.cameras.push_back(cur);
@@ -173,6 +192,15 @@ bool parseConfig(const std::string& text, Config* out, std::string* error) {
             for (const auto& o : cur.modes)
                 if (o.width == m.width && o.height == m.height) return fail("duplicate mode");
             cur.modes.push_back(m);
+            continue;
+        }
+        if (key == "still") {
+            StillSize st;
+            if (tok.size() != 2 || !parseSize(tok[1], &st.width, &st.height))
+                return fail("expected \"still WxH\"");
+            for (const auto& o : cur.stills)
+                if (o.width == st.width && o.height == st.height) return fail("duplicate still");
+            cur.stills.push_back(st);
             continue;
         }
         if (key == "link") {
@@ -214,9 +242,24 @@ bool parseConfig(const std::string& text, Config* out, std::string* error) {
         } else if (key == "pixel") {
             cur.pixelFormat = fourccFromString(v);
             if (cur.pixelFormat == 0) return fail("pixel must be a fourcc");
+        } else if (key == "still_pixel") {
+            cur.stillPixelFormat = fourccFromString(v);
+            if (cur.stillPixelFormat == 0) return fail("still_pixel must be a fourcc");
+        } else if (key == "still_mbus") {
+            cur.stillMbusCode = mbusCodeFromString(v);
+            if (cur.stillMbusCode == 0) return fail("unknown still_mbus code");
         } else if (key == "mbus") {
             cur.mbusCode = mbusCodeFromString(v);
             if (cur.mbusCode == 0) return fail("unknown mbus code");
+        } else if (key == "cost") {
+            if (!parseUint(v, 100, &cur.resourceCost)) return fail("cost must be 0..100");
+        } else if (key == "conflict") {
+            uint32_t id = 0;
+            if (!parseUint(v, 99, &id)) return fail("bad conflict id");
+            for (int c : cur.conflicts)
+                if (c == static_cast<int>(id)) return fail("duplicate conflict");
+            if (static_cast<int>(id) == cur.id) return fail("a camera cannot conflict with itself");
+            cur.conflicts.push_back(static_cast<int>(id));
         } else if (key == "focus") {
             cur.focus = v;
         } else if (key == "min_focus") {
@@ -231,8 +274,48 @@ bool parseConfig(const std::string& text, Config* out, std::string* error) {
     }
     if (inCamera) return fail("missing end");
     if (cfg.cameras.empty()) return fail("no camera");
+    // Conflicts name existing cameras and go both ways (cameraserver treats them per device).
+    for (const auto& c : cfg.cameras) {
+        for (int other : c.conflicts) {
+            const CameraSpec* o = cfg.find(other);
+            if (o == nullptr) {
+                if (error) *error = "camera " + std::to_string(c.id) + ": conflict with unknown camera " +
+                                    std::to_string(other);
+                return false;
+            }
+            bool back = false;
+            for (int x : o->conflicts) back = back || x == c.id;
+            if (!back) {
+                if (error) *error = "camera " + std::to_string(c.id) + ": conflict with camera " +
+                                    std::to_string(other) + " is not listed both ways";
+                return false;
+            }
+        }
+    }
     *out = cfg;
     return true;
+}
+
+std::vector<std::vector<int>> concurrentCombinations(const Config& cfg) {
+    std::vector<std::vector<int>> out;
+    const size_t n = cfg.cameras.size();
+    if (n < 2 || n > 16) return out;
+    for (uint32_t set = 1; set < (1u << n); ++set) {
+        if (__builtin_popcount(set) < 2) continue;
+        bool ok = true;
+        std::vector<int> ids;
+        for (size_t i = 0; i < n && ok; ++i) {
+            if (!(set & (1u << i))) continue;
+            const CameraSpec& c = cfg.cameras[i];
+            for (size_t j = 0; j < n; ++j) {
+                if (j == i || !(set & (1u << j))) continue;
+                for (int x : c.conflicts) ok = ok && x != cfg.cameras[j].id;
+            }
+            ids.push_back(c.id);
+        }
+        if (ok) out.push_back(ids);
+    }
+    return out;
 }
 
 }  // namespace theseus::camera

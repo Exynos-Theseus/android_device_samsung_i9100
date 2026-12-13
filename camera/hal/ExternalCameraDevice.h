@@ -75,6 +75,9 @@ class ExternalCameraDevice : public BnCameraDevice {
     // Device version to be used by the external camera provider.
     // Should be of the form <major>.<minor>
     static std::string kDeviceVersion;
+    // "device@<version>/internal/<id>": the name the provider lists the camera under (also used
+    // for the conflicting devices; cameraserver drops a device whose names it cannot parse).
+    static std::string deviceNameFor(int cameraId);
 
   private:
     virtual std::shared_ptr<ExternalCameraDeviceSession> createSession(
@@ -122,6 +125,12 @@ class ExternalCameraDevice : public BnCameraDevice {
     bool mInitFailed = false;
     std::string mCameraId;
     const ::theseus::camera::CameraSpec mSpec;
+
+    // Stills from the ISP (see ExternalCameraDeviceSession::takeIspStillLocked).
+    static constexpr int32_t kIspJpegMaxSize = (5 << 20) + (128 << 10);
+    // Estimates, not measured: the ISP takes up to about 4 s (kernel camera-kernel.md 7.4).
+    static constexpr int64_t kIspStillMinFrameDurationNs = 1000000000LL;
+    static constexpr int64_t kIspStillStallDurationNs = 4000000000LL;
     const ExternalCameraConfig& mCfg;
     std::vector<SupportedV4L2Format> mSupportedFormats;
     CroppingType mCroppingType;

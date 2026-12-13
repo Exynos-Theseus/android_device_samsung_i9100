@@ -98,6 +98,11 @@ class Capture {
 };
 
 // Bytes per pixel of the packed formats Capture accepts (YUYV family), 0 otherwise.
+// JPEG / MJPEG: one plane whose size the driver chooses.
+bool isCompressedFormat(uint32_t fourcc);
+// The largest compressed frame setFormat() accepts (FIMC_MAX_JPEG_BUF_SIZE is 10 MiB).
+constexpr uint32_t kMaxCompressedBytes = 16u << 20;
+
 uint32_t packedBytesPerPixel(uint32_t fourcc);
 
 }  // namespace theseus::camera

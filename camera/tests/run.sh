@@ -12,7 +12,7 @@ mkdir -p "$out"
 CXX=${CXX:-c++}
 flags="-std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer"
 $CXX $flags -I"$here/core/include" -I"$here/tests" \
-    "$here"/core/config.cpp "$here"/core/media.cpp "$here"/core/capture.cpp \
+    "$here"/core/autofocus.cpp "$here"/core/config.cpp "$here"/core/media.cpp "$here"/core/capture.cpp "$here"/core/jpeg.cpp "$here"/core/still.cpp \
     "$here"/core/camera.cpp "$here"/core/io.cpp "$here"/tests/test_core.cpp \
     -o "$out/test_core"
 "$out/test_core" "$here/config/theseus_camera.conf"

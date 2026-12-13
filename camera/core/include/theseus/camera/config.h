@@ -39,6 +39,13 @@ struct Mode {
     uint32_t fps = 0;           // nominal; the sensor's auto exposure may run slower
 };
 
+// A still capture size: the sensor delivers a compressed frame (JPEG) of exactly this size, the
+// steps program it into every pad (sensor and output sizes are the same).
+struct StillSize {
+    uint32_t width = 0;
+    uint32_t height = 0;
+};
+
 enum class Facing { Back, Front };
 enum class Level { Limited, External };
 
@@ -54,9 +61,17 @@ struct CameraSpec {
     std::vector<std::pair<PadRef, PadRef>> links;   // source, sink
     std::vector<Step> steps;
     std::vector<Mode> modes;
+    std::vector<StillSize> stills;  // still capture sizes ("" = stills come from preview frames)
+    uint32_t stillPixelFormat = 0;  // V4L2 fourcc on the video node for stills (JPEG)
+    uint32_t stillMbusCode = 0;     // media bus code for "fmt" steps in still capture
     std::string focus;              // entity with the V4L2 auto focus controls ("" = fixed focus)
     float minFocusDistance = 0.f;   // diopters, android.lens.info.minimumFocusDistance
     std::string model;              // EXIF model
+    // android.hardware.camera.common.CameraResourceCost: cameraserver lets cameras be open at the
+    // same time (for one app, or for several) only while their costs add up to at most 100 and none
+    // lists another as conflicting.
+    uint32_t resourceCost = 100;
+    std::vector<int> conflicts;     // camera ids that cannot be open together with this one
 };
 
 struct Config {
@@ -67,6 +82,12 @@ struct Config {
 // Parses the configuration text.  On error returns false and sets *error to
 // "line N: reason".
 bool parseConfig(const std::string& text, Config* out, std::string* error);
+
+// The sets of (two or more) camera ids that can stream at the same time: no member lists another
+// as conflicting (ICameraProvider.getConcurrentCameraIds).  The costs do not decide this: per the
+// provider interface, a set that runs together only with the mandatory stream combinations must
+// have costs adding up to more than 100, so that cameraserver still arbitrates between apps.
+std::vector<std::vector<int>> concurrentCombinations(const Config& cfg);
 
 // Parses "ENTITY:PAD"; the entity may end in '*'.
 bool parsePadRef(const std::string& token, PadRef* out);

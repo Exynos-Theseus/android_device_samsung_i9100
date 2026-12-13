@@ -102,20 +102,20 @@ int Camera::subdevFd(const PadRef& pad, int* fd) {
     return 0;
 }
 
-int Camera::setPadFormat(int fd, uint16_t pad, uint32_t w, uint32_t h) {
+int Camera::setPadFormat(int fd, uint16_t pad, uint32_t w, uint32_t h, uint32_t code) {
     struct v4l2_subdev_format f;
     std::memset(&f, 0, sizeof(f));
     f.which = V4L2_SUBDEV_FORMAT_ACTIVE;
     f.pad = pad;
     f.format.width = w;
     f.format.height = h;
-    f.format.code = mSpec.mbusCode;
+    f.format.code = code;
     f.format.field = V4L2_FIELD_NONE;
     int r = mIo.ioctl(fd, VIDIOC_SUBDEV_S_FMT, &f);
     if (r < 0) return r;
     // Drivers adjust instead of failing: an answer other than the request
     // means the pipeline cannot run this mode.
-    if (f.format.width != w || f.format.height != h || f.format.code != mSpec.mbusCode)
+    if (f.format.width != w || f.format.height != h || f.format.code != code)
         return -EINVAL;
     return 0;
 }
@@ -139,14 +139,31 @@ int Camera::setPadSelection(int fd, uint16_t pad, uint32_t target, uint32_t w, u
 int Camera::configure(const Mode& mode) {
     if (!mPrepared) return -EBADF;
     if (findMode(mode.width, mode.height) == nullptr) return -EINVAL;
+    return runSteps(mode.sensorWidth, mode.sensorHeight, mode.width, mode.height, mSpec.mbusCode);
+}
+
+const StillSize* Camera::findStill(uint32_t width, uint32_t height) const {
+    for (const auto& st : mSpec.stills)
+        if (st.width == width && st.height == height) return &st;
+    return nullptr;
+}
+
+int Camera::configureStill(uint32_t width, uint32_t height) {
+    if (!mPrepared) return -EBADF;
+    if (findStill(width, height) == nullptr) return -EINVAL;
+    return runSteps(width, height, width, height, mSpec.stillMbusCode);
+}
+
+int Camera::runSteps(uint32_t sensorW, uint32_t sensorH, uint32_t outW, uint32_t outH,
+                     uint32_t code) {
     for (const auto& s : mSpec.steps) {
-        uint32_t w = s.size == Step::Size::Sensor ? mode.sensorWidth : mode.width;
-        uint32_t h = s.size == Step::Size::Sensor ? mode.sensorHeight : mode.height;
+        uint32_t w = s.size == Step::Size::Sensor ? sensorW : outW;
+        uint32_t h = s.size == Step::Size::Sensor ? sensorH : outH;
         int fd;
         int r = subdevFd(s.pad, &fd);
         if (r < 0) return r;
         if (s.kind == Step::Kind::Format)
-            r = setPadFormat(fd, s.pad.pad, w, h);
+            r = setPadFormat(fd, s.pad.pad, w, h, code);
         else
             r = setPadSelection(fd, s.pad.pad,
                                 s.kind == Step::Kind::Compose ? V4L2_SEL_TGT_COMPOSE

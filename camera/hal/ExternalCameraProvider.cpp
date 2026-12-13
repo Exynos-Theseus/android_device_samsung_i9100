@@ -31,6 +31,8 @@
 #include <convert.h>
 #include <log/log.h>
 #include <theseus/camera/camera.h>
+#include <algorithm>
+#include <cstdlib>
 #include <regex>
 
 namespace android {
@@ -59,10 +61,10 @@ ExternalCameraProvider::ExternalCameraProvider() {
     } else if (!::theseus::camera::parseConfig(text, &config, &error)) {
         ALOGE("%s: %s: %s", __FUNCTION__, kConfigPath, error.c_str());
     }
+    mConfig = config;
     const ExternalCameraConfig base = ExternalCameraConfig::loadFromCfg(kHalConfigPath);
     for (const auto& spec : config.cameras) {
-        Entry e{spec, base, std::string("device@") + ExternalCameraDevice::kDeviceVersion + "/" +
-                                    kProviderType + "/" + std::to_string(spec.id)};
+        Entry e{spec, base, ExternalCameraDevice::deviceNameFor(spec.id)};
         e.cfg.orientation = spec.orientation;
         mCameras.push_back(e);
     }
@@ -198,18 +200,71 @@ ndk::ScopedAStatus ExternalCameraProvider::getConcurrentCameraIds(
     if (_aidl_return == nullptr) {
         return fromStatus(Status::ILLEGAL_ARGUMENT);
     }
-    *_aidl_return = {};
+    // The sets of present cameras that do not conflict (theseus_camera.conf "conflict").
+    _aidl_return->clear();
+    Mutex::Autolock _l(mLock);
+    for (const auto& ids : ::theseus::camera::concurrentCombinations(mConfig)) {
+        ConcurrentCameraIdCombination combo;
+        bool present = true;
+        for (int id : ids) {
+            const Entry* e = findLocked(id);
+            present = present && e != nullptr && e->present;
+            combo.combination.push_back(std::to_string(id));
+        }
+        if (present) _aidl_return->push_back(combo);
+    }
     return fromStatus(Status::OK);
 }
 
 ndk::ScopedAStatus ExternalCameraProvider::isConcurrentStreamCombinationSupported(
-        const std::vector<CameraIdAndStreamCombination>&, bool* _aidl_return) {
+        const std::vector<CameraIdAndStreamCombination>& in_configs, bool* _aidl_return) {
     if (_aidl_return == nullptr) {
         return fromStatus(Status::ILLEGAL_ARGUMENT);
     }
-    // No concurrent stream combinations are supported
     *_aidl_return = false;
+    // Supported when the cameras form (a subset of) a concurrent combination and each camera
+    // supports its own streams.
+    std::vector<int> ids;
+    for (const auto& c : in_configs) {
+        char* end = nullptr;
+        long id = std::strtol(c.cameraId.c_str(), &end, 10);
+        if (c.cameraId.empty() || end == nullptr || *end != '\0' || id < 0 || id > 99) {
+            return fromStatus(Status::OK);
+        }
+        for (int x : ids)
+            if (x == id) return fromStatus(Status::OK);
+        ids.push_back(static_cast<int>(id));
+    }
+    if (ids.size() < 2) return fromStatus(Status::OK);
+    bool inCombination = false;
+    for (const auto& combo : ::theseus::camera::concurrentCombinations(mConfig)) {
+        bool all = true;
+        for (int id : ids) all = all && std::find(combo.begin(), combo.end(), id) != combo.end();
+        inCombination = inCombination || all;
+    }
+    if (!inCombination) return fromStatus(Status::OK);
+    for (const auto& c : in_configs) {
+        std::shared_ptr<ExternalCameraDevice> device;
+        {
+            Mutex::Autolock _l(mLock);
+            const Entry* e = findLocked(std::stoi(c.cameraId));
+            if (e == nullptr || !e->present) return fromStatus(Status::OK);
+            device = ndk::SharedRefBase::make<ExternalCameraDevice>(e->spec, e->cfg);
+        }
+        bool supported = false;
+        if (!device->isStreamCombinationSupported(c.streamConfiguration, &supported).isOk() ||
+            !supported) {
+            return fromStatus(Status::OK);
+        }
+    }
+    *_aidl_return = true;
     return fromStatus(Status::OK);
+}
+
+const ExternalCameraProvider::Entry* ExternalCameraProvider::findLocked(int id) const {
+    for (const auto& e : mCameras)
+        if (e.spec.id == id) return &e;
+    return nullptr;
 }
 
 }  // namespace implementation

@@ -45,6 +45,11 @@ class Camera {
     const Mode* findMode(uint32_t width, uint32_t height) const;
     // Runs the steps for the mode.  0 or -errno.
     int configure(const Mode& mode);
+    // The still size width x height of the spec, or nullptr.
+    const StillSize* findStill(uint32_t width, uint32_t height) const;
+    // Runs the steps for a still capture: every pad gets width x height in the still media bus
+    // code (the sensor switches to its capture mode).  0 or -errno (-EINVAL: not a still size).
+    int configureStill(uint32_t width, uint32_t height);
 
     bool hasAutoFocus();
     int startAutoFocus();
@@ -54,7 +59,8 @@ class Camera {
   private:
     int check();
     int subdevFd(const PadRef& pad, int* fd);
-    int setPadFormat(int fd, uint16_t pad, uint32_t w, uint32_t h);
+    int runSteps(uint32_t sensorW, uint32_t sensorH, uint32_t outW, uint32_t outH, uint32_t code);
+    int setPadFormat(int fd, uint16_t pad, uint32_t w, uint32_t h, uint32_t code);
     int setPadSelection(int fd, uint16_t pad, uint32_t target, uint32_t w, uint32_t h);
     int focusFd();
     int setButton(uint32_t id);

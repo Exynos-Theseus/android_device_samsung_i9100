@@ -29,6 +29,7 @@
 #include <aidl/android/hardware/camera/common/Status.h>
 #include <convert.h>
 #include <linux/videodev2.h>
+#include <algorithm>
 #include <set>
 
 namespace android {
@@ -74,8 +75,16 @@ ndk::ScopedAStatus ExternalCameraDevice::getResourceCost(CameraResourceCost* _ai
         return fromStatus(Status::ILLEGAL_ARGUMENT);
     }
 
-    _aidl_return->resourceCost = 100;
+    // From the configuration (cost, conflict): cameraserver lets two cameras be open together only
+    // if their costs add up to at most 100 and neither lists the other.
+    _aidl_return->resourceCost = static_cast<int32_t>(mSpec.resourceCost);
+    _aidl_return->conflictingDevices.clear();
+    for (int id : mSpec.conflicts) _aidl_return->conflictingDevices.push_back(deviceNameFor(id));
     return fromStatus(Status::OK);
+}
+
+std::string ExternalCameraDevice::deviceNameFor(int cameraId) {
+    return std::string("device@") + kDeviceVersion + "/internal/" + std::to_string(cameraId);
 }
 
 ndk::ScopedAStatus ExternalCameraDevice::isStreamCombinationSupported(
@@ -84,8 +93,8 @@ ndk::ScopedAStatus ExternalCameraDevice::isStreamCombinationSupported(
         ALOGE("%s: camera %s. camera init failed!", __FUNCTION__, mCameraId.c_str());
         return fromStatus(Status::INTERNAL_ERROR);
     }
-    Status s = ExternalCameraDeviceSession::isStreamCombinationSupported(in_streams,
-                                                                         mSupportedFormats, mCfg);
+    Status s = ExternalCameraDeviceSession::isStreamCombinationSupported(
+            in_streams, mSupportedFormats, mSpec.stills, mCfg);
     *_aidl_return = s == Status::OK;
     return fromStatus(Status::OK);
 }
@@ -405,7 +414,12 @@ status_t ExternalCameraDevice::initDefaultCharsKeys(
     UPDATE(ANDROID_JPEG_AVAILABLE_THUMBNAIL_SIZES, jpegAvailableThumbnailSizes,
            ARRAY_SIZE(jpegAvailableThumbnailSizes));
 
-    const int32_t jpegMaxSize = mCfg.maxJpegBufSize;
+    // A JPEG from the ISP's capture mode can be as large as its V4L2 buffer (5 MiB by default),
+    // plus our APP1 (at most 64 KiB) and the CameraBlob trailer.
+    int32_t jpegMaxSize = mCfg.maxJpegBufSize;
+    if (!mSpec.stills.empty()) {
+        jpegMaxSize = std::max<int32_t>(jpegMaxSize, kIspJpegMaxSize);
+    }
     UPDATE(ANDROID_JPEG_MAX_SIZE, &jpegMaxSize, 1);
 
     // android.lens
@@ -700,6 +714,13 @@ status_t ExternalCameraDevice::initOutputCharsKeys(
             maximumFormat = supportedFormat;
         }
     }
+    // The ISP's largest still covers every other size (3264x2448 on the rear camera).
+    for (const auto& st : mSpec.stills) {
+        if (st.width >= maximumFormat.width && st.height >= maximumFormat.height) {
+            maximumFormat.width = st.width;
+            maximumFormat.height = st.height;
+        }
+    }
     int32_t activeArraySize[] = {0, 0, static_cast<int32_t>(maximumFormat.width),
                                  static_cast<int32_t>(maximumFormat.height)};
     UPDATE(ANDROID_SENSOR_INFO_PRE_CORRECTION_ACTIVE_ARRAY_SIZE, activeArraySize,
@@ -765,6 +786,20 @@ status_t ExternalCameraDevice::initOutputCharsKeysByFormat(
             stallDurations.push_back(supportedFormat.width);
             stallDurations.push_back(supportedFormat.height);
             stallDurations.push_back(stall_duration);
+        }
+    }
+
+    // Stills from the ISP's capture mode: BLOB only (the config never lists a preview size as a
+    // still).  The ISP takes up to about 4 s, and preview stops and restarts around it.
+    if (streamConfigurationKey == ANDROID_SCALER_AVAILABLE_STREAM_CONFIGURATIONS) {
+        for (const auto& st : mSpec.stills) {
+            const int32_t w = static_cast<int32_t>(st.width), h = static_cast<int32_t>(st.height);
+            streamConfigurations.insert(streamConfigurations.end(),
+                                        {HAL_PIXEL_FORMAT_BLOB, w, h, streamConfigTag});
+            minFrameDurations.insert(minFrameDurations.end(),
+                                     {HAL_PIXEL_FORMAT_BLOB, w, h, kIspStillMinFrameDurationNs});
+            stallDurations.insert(stallDurations.end(),
+                                  {HAL_PIXEL_FORMAT_BLOB, w, h, kIspStillStallDurationNs});
         }
     }
 

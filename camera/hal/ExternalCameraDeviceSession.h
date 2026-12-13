@@ -34,6 +34,7 @@
 #include <android/hardware/graphics/mapper/3.0/IMapper.h>
 #include <android/hardware/graphics/mapper/4.0/IMapper.h>
 #include <fmq/AidlMessageQueue.h>
+#include <theseus/camera/autofocus.h>
 #include <theseus/camera/camera.h>
 #include <theseus/camera/capture.h>
 #include <utils/Thread.h>
@@ -125,9 +126,11 @@ class ExternalCameraDeviceSession : public BnCameraDeviceSession, public OutputT
     // Called by CameraDevice to dump active device states
     binder_status_t dump(int fd, const char** args, uint32_t numArgs) override;
 
+    // stills: the sizes the sensor delivers as JPEG in its capture mode (BLOB streams only).
     static Status isStreamCombinationSupported(
             const StreamConfiguration& config,
             const std::vector<SupportedV4L2Format>& supportedFormats,
+            const std::vector<::theseus::camera::StillSize>& stills,
             const ExternalCameraConfig& devCfg);
 
     static const int kMaxProcessedStream = 2;
@@ -212,6 +215,10 @@ class ExternalCameraDeviceSession : public BnCameraDeviceSession, public OutputT
 
         int createJpegLocked(HalStreamBuffer& halBuf,
                              const common::V1_0::helper::CameraMetadata& settings);
+        // The BLOB buffer from the ISP's JPEG with our EXIF: 0, or nonzero (then encode the preview).
+        int createIspJpegLocked(HalStreamBuffer& halBuf,
+                                const common::V1_0::helper::CameraMetadata& req,
+                                const std::vector<uint8_t>& ispJpeg);
 
         void clearIntermediateBuffers();
 
@@ -274,7 +281,14 @@ class ExternalCameraDeviceSession : public BnCameraDeviceSession, public OutputT
     // Check if input Stream is one of supported stream setting on this device
     static bool isSupported(const Stream& stream,
                             const std::vector<SupportedV4L2Format>& supportedFormats,
+                            const std::vector<::theseus::camera::StillSize>& stills,
                             const ExternalCameraConfig& cfg);
+    // A BLOB stream the sensor's capture mode makes (see takeIspStillLocked).
+    bool isIspStill(const Stream& stream) const;
+    // Stops preview, takes one JPEG from the ISP into *jpeg, starts preview again.  OK, or an
+    // error when preview could not be restarted (the session is then unusable).  A failed capture
+    // itself leaves *jpeg empty and returns OK: the JPEG then comes from a preview frame.
+    int takeIspStillLocked(uint32_t width, uint32_t height, std::vector<uint8_t>* jpeg);
 
     Status importBufferLocked(int32_t streamId, uint64_t bufId, buffer_handle_t buf,
                               /*out*/ buffer_handle_t** outBufPtr);
@@ -371,9 +385,10 @@ class ExternalCameraDeviceSession : public BnCameraDeviceSession, public OutputT
     // Protect mCirculatingBuffers, must not lock mLock after acquiring this lock
     mutable Mutex mCbsLock;
 
-    std::mutex mAfTriggerLock;  // protect mAfTrigger, mAfScanning
-    bool mAfTrigger = false;
-    bool mAfScanning = false;  // a real (V4L2) auto focus scan was started and not yet finished
+    // android.control.afState (camera core state machine; real auto focus when the sensor has the
+    // V4L2 controls).  Lock order: mAfTriggerLock, then mCameraLock (it calls into mCamera).
+    std::mutex mAfTriggerLock;  // protect mAutoFocus
+    std::unique_ptr<::theseus::camera::AutoFocus> mAutoFocus;
 
     uint32_t mBlobBufferSize = 0;
 

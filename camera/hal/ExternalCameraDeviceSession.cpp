@@ -26,6 +26,9 @@
 
 #include "ExternalCameraDeviceSession.h"
 
+#include <theseus/camera/jpeg.h>
+#include <theseus/camera/still.h>
+
 #include <Exif.h>
 #include <aidl/android/hardware/camera/device/CameraBlob.h>
 #include <aidl/android/hardware/camera/device/CameraBlobId.h>
@@ -40,6 +43,7 @@
 #include <aidlcommonsupport/NativeHandle.h>
 #include <convert.h>
 #include <linux/videodev2.h>
+#include <chrono>
 #include <sync/sync.h>
 #include <utils/Trace.h>
 #include <deque>
@@ -146,7 +150,20 @@ Size ExternalCameraDeviceSession::getMaxJpegResolution() const {
             ret = Size{fmt.width, fmt.height};
         }
     }
+    // mCamera is declared before mMaxJpegResolution, so it is set here.
+    if (mCamera != nullptr) {
+        for (const auto& st : mCamera->spec().stills) {
+            if (st.width * st.height > static_cast<uint32_t>(ret.width * ret.height)) {
+                ret = Size{static_cast<int32_t>(st.width), static_cast<int32_t>(st.height)};
+            }
+        }
+    }
     return ret;
+}
+
+bool ExternalCameraDeviceSession::isIspStill(const Stream& stream) const {
+    return stream.format == PixelFormat::BLOB && mCamera != nullptr &&
+           mCamera->findStill(stream.width, stream.height) != nullptr;
 }
 
 bool ExternalCameraDeviceSession::initialize() {
@@ -164,6 +181,10 @@ bool ExternalCameraDeviceSession::initialize() {
         ALOGE("%s: %s is not a streaming capture node: %s", __FUNCTION__,
               mCamera->videoPath().c_str(), strerror(-ret));
         return true;
+    }
+    {
+        std::lock_guard<std::mutex> lk(mAfTriggerLock);
+        mAutoFocus = std::make_unique<::theseus::camera::AutoFocus>(mCamera.get());
     }
     mExifMake = "samsung";
     mExifModel = mCamera->spec().model.empty() ? "GT-I9100" : mCamera->spec().model;
@@ -285,8 +306,10 @@ ScopedAStatus ExternalCameraDeviceSession::configureStreams(
     _aidl_return->clear();
     Mutex::Autolock _il(mInterfaceLock);
 
-    Status status =
-            isStreamCombinationSupported(in_requestedConfiguration, mSupportedFormats, mCfg);
+    static const std::vector<::theseus::camera::StillSize> kNoStills;
+    Status status = isStreamCombinationSupported(
+            in_requestedConfiguration, mSupportedFormats,
+            mCamera != nullptr ? mCamera->spec().stills : kNoStills, mCfg);
     if (status != Status::OK) {
         return fromStatus(status);
     }
@@ -346,6 +369,10 @@ ScopedAStatus ExternalCameraDeviceSession::configureStreams(
             (mCroppingType == HORIZONTAL && aspectRatio > desiredAr)) {
             desiredAr = aspectRatio;
         }
+
+        // A still from the ISP's capture mode does not need a preview that large (its aspect
+        // ratio still counts: the thumbnail and the fallback JPEG come from preview frames).
+        if (isIspStill(stream)) continue;
 
         // The dimension that's not cropped
         uint32_t dim = (mCroppingType == VERTICAL) ? stream.width : stream.height;
@@ -635,6 +662,19 @@ Status ExternalCameraDeviceSession::processOneCaptureRequest(const CaptureReques
         }
     }
 
+    // A still size of the ISP: take it in the capture mode first (preview stops meanwhile); the
+    // request's other buffers and the thumbnail come from the first preview frame after it.
+    std::vector<uint8_t> ispJpeg;
+    for (const auto& outputBuf : request.outputBuffers) {
+        const Stream& stream = mStreamMap[outputBuf.streamId];
+        if (isIspStill(stream)) {
+            if (takeIspStillLocked(stream.width, stream.height, &ispJpeg) != OK) {
+                return Status::INTERNAL_ERROR;
+            }
+            break;   // at most one stall stream
+        }
+    }
+
     nsecs_t shutterTs = 0;
     std::unique_ptr<V4L2Frame> frameIn = dequeueV4l2FrameLocked(&shutterTs);
     if (frameIn == nullptr) {
@@ -647,6 +687,7 @@ Status ExternalCameraDeviceSession::processOneCaptureRequest(const CaptureReques
     halReq->setting = mLatestReqSetting;
     halReq->frameIn = std::move(frameIn);
     halReq->shutterTs = shutterTs;
+    halReq->ispJpeg = std::move(ispJpeg);
     halReq->buffers.resize(numOutputBufs);
     for (size_t i = 0; i < numOutputBufs; i++) {
         HalStreamBuffer& halBuf = halReq->buffers[i];
@@ -836,61 +877,35 @@ status_t ExternalCameraDeviceSession::initDefaultRequests() {
 
 status_t ExternalCameraDeviceSession::fillCaptureResult(common::V1_0::helper::CameraMetadata& md,
                                                         nsecs_t timestamp) {
-    // Real auto focus when the sensor driver has V4L2_CID_AUTO_FOCUS_START/STATUS (M-5MOLS);
-    // otherwise the AOSP behaviour: fake the states from the trigger.
-    bool realAf = false;
-    {
-        std::lock_guard<std::mutex> cl(mCameraLock);
-        realAf = mCamera != nullptr && mCamera->prepared() && mCamera->hasAutoFocus();
-    }
+    // android.control.afState from the camera core's state machine (theseus/camera/autofocus.h):
+    // real auto focus through V4L2_CID_AUTO_FOCUS_* when the sensor driver has it (M-5MOLS),
+    // otherwise the AOSP behaviour for a fixed-focus camera.
     uint8_t afMode = ANDROID_CONTROL_AF_MODE_AUTO;
     if (md.exists(ANDROID_CONTROL_AF_MODE)) {
         afMode = md.find(ANDROID_CONTROL_AF_MODE).data.u8[0];
     }
-
-    uint8_t afState;
-    std::lock_guard<std::mutex> lk(mAfTriggerLock);
     uint8_t trigger = ANDROID_CONTROL_AF_TRIGGER_IDLE;
     if (md.exists(ANDROID_CONTROL_AF_TRIGGER)) {
         trigger = md.find(ANDROID_CONTROL_AF_TRIGGER).data.u8[0];
     }
-    if (realAf && afMode == ANDROID_CONTROL_AF_MODE_AUTO) {
-        std::lock_guard<std::mutex> cl(mCameraLock);
-        if (trigger == ANDROID_CONTROL_AF_TRIGGER_START) {
-            int r = mCamera->startAutoFocus();
-            if (r < 0) ALOGW("%s: auto focus start failed: %s", __FUNCTION__, strerror(-r));
-            mAfTrigger = true;
-            mAfScanning = r == 0;
-        } else if (trigger == ANDROID_CONTROL_AF_TRIGGER_CANCEL) {
-            if (mAfScanning) mCamera->cancelAutoFocus();
-            mAfTrigger = mAfScanning = false;
+    using ::theseus::camera::AfMode;
+    using ::theseus::camera::AfTrigger;
+    // Only OFF and AUTO are advertised; anything else is handled as AUTO.
+    const AfMode mode = afMode == ANDROID_CONTROL_AF_MODE_OFF ? AfMode::Off : AfMode::Auto;
+    const AfTrigger trig = trigger == ANDROID_CONTROL_AF_TRIGGER_START    ? AfTrigger::Start
+                           : trigger == ANDROID_CONTROL_AF_TRIGGER_CANCEL ? AfTrigger::Cancel
+                                                                          : AfTrigger::Idle;
+    const uint64_t nowMs = static_cast<uint64_t>(
+            std::chrono::duration_cast<std::chrono::milliseconds>(
+                    std::chrono::steady_clock::now().time_since_epoch())
+                    .count());
+    uint8_t afState = ANDROID_CONTROL_AF_STATE_INACTIVE;
+    {
+        std::lock_guard<std::mutex> lk(mAfTriggerLock);
+        if (mAutoFocus != nullptr) {
+            std::lock_guard<std::mutex> cl(mCameraLock);
+            afState = static_cast<uint8_t>(mAutoFocus->update(mode, trig, nowMs));
         }
-        if (!mAfTrigger) {
-            afState = ANDROID_CONTROL_AF_STATE_INACTIVE;
-        } else if (!mAfScanning) {
-            afState = ANDROID_CONTROL_AF_STATE_NOT_FOCUSED_LOCKED;
-        } else {
-            switch (mCamera->focusState()) {
-                case ::theseus::camera::FocusState::Busy:
-                case ::theseus::camera::FocusState::Idle:  // scan not started by the sensor yet
-                    afState = ANDROID_CONTROL_AF_STATE_ACTIVE_SCAN;
-                    break;
-                case ::theseus::camera::FocusState::Reached:
-                    afState = ANDROID_CONTROL_AF_STATE_FOCUSED_LOCKED;
-                    break;
-                default:
-                    afState = ANDROID_CONTROL_AF_STATE_NOT_FOCUSED_LOCKED;
-                    break;
-            }
-        }
-    } else {
-        if (trigger == ANDROID_CONTROL_AF_TRIGGER_START) {
-            mAfTrigger = true;
-        } else if (trigger == ANDROID_CONTROL_AF_TRIGGER_CANCEL) {
-            mAfTrigger = false;
-        }
-        afState = mAfTrigger ? ANDROID_CONTROL_AF_STATE_FOCUSED_LOCKED
-                             : ANDROID_CONTROL_AF_STATE_INACTIVE;
     }
     UPDATE(md, ANDROID_CONTROL_AF_STATE, &afState, 1);
 
@@ -1129,7 +1144,7 @@ void ExternalCameraDeviceSession::enqueueV4l2Frame(const std::shared_ptr<V4L2Fra
 
 bool ExternalCameraDeviceSession::isSupported(
         const Stream& stream, const std::vector<SupportedV4L2Format>& supportedFormats,
-        const ExternalCameraConfig& devCfg) {
+        const std::vector<::theseus::camera::StillSize>& stills, const ExternalCameraConfig& devCfg) {
     Dataspace ds = stream.dataSpace;
     PixelFormat fmt = stream.format;
     uint32_t width = stream.width;
@@ -1182,6 +1197,13 @@ bool ExternalCameraDeviceSession::isSupported(
             return true;
         }
     }
+    if (fmt == PixelFormat::BLOB) {
+        for (const auto& st : stills) {
+            if (width == st.width && height == st.height) {
+                return true;
+            }
+        }
+    }
     ALOGI("%s: resolution %dx%d is not supported", __FUNCTION__, width, height);
     return false;
 }
@@ -1223,8 +1245,12 @@ void ExternalCameraDeviceSession::closeImpl() {
         ALOGV("%s: closing V4L2 camera FD %d", __FUNCTION__, mV4l2Fd.get());
         mCapture.close();  // detaches; does not close mV4l2Fd
         mV4l2Fd.reset();
-        std::lock_guard<std::mutex> cl(mCameraLock);
-        if (mCamera != nullptr) mCamera->release();
+        {
+            std::lock_guard<std::mutex> lk(mAfTriggerLock);
+            std::lock_guard<std::mutex> cl(mCameraLock);
+            if (mAutoFocus != nullptr) mAutoFocus->reset();   // stop a scan still running
+            if (mCamera != nullptr) mCamera->release();
+        }
         mClosed = true;
     }
 }
@@ -1260,6 +1286,52 @@ int ExternalCameraDeviceSession::v4l2StreamOffLocked() {
     if (r < 0) {
         ALOGE("%s: STREAMOFF/REQBUFS failed: %s", __FUNCTION__, strerror(-r));
         return r;
+    }
+    return OK;
+}
+
+int ExternalCameraDeviceSession::takeIspStillLocked(uint32_t width, uint32_t height,
+                                                    std::vector<uint8_t>* jpeg) {
+    ATRACE_CALL();
+    jpeg->clear();
+    {
+        std::unique_lock<std::mutex> lk(mV4l2BufferLock);
+        while (mNumDequeuedV4l2Buffers != 0) {
+            // The preview buffers must be back before the stream stops.
+            if (waitForV4L2BufferReturnLocked(lk) != 0) {
+                ALOGE("%s: wait for pipeline idle failed!", __FUNCTION__);
+                return -EBUSY;
+            }
+        }
+    }
+    const SupportedV4L2Format preview = mV4l2StreamingFmt;
+    const double fps = mV4l2StreamingFps;
+    int ret = v4l2StreamOffLocked();
+    if (ret != OK) {
+        ALOGE("%s: stopping preview failed: %d", __FUNCTION__, ret);
+        return ret;
+    }
+
+    // Programs every pad in JPEG_1X8, one buffer, STREAMON blocks while the ISP works.  The node
+    // is stopped and its buffer freed on return.
+    {
+        std::lock_guard<std::mutex> cl(mCameraLock);
+        ret = ::theseus::camera::captureStill(::theseus::camera::systemIo(), *mCamera, mCapture,
+                                              width, height, jpeg);
+    }
+    if (ret < 0) {
+        ALOGE("%s: ISP still %ux%u failed: %s; the JPEG comes from preview", __FUNCTION__, width,
+              height, strerror(-ret));
+        jpeg->clear();
+    } else {
+        ALOGI("%s: ISP still %ux%u, %zu bytes", __FUNCTION__, width, height, jpeg->size());
+    }
+
+    ret = configureV4l2StreamLocked(preview, fps);
+    if (ret != OK) {
+        ALOGE("%s: restarting preview %dx%d failed: %d", __FUNCTION__, preview.width,
+              preview.height, ret);
+        return ret;
     }
     return OK;
 }
@@ -1427,7 +1499,7 @@ void ExternalCameraDeviceSession::fillOfflineSessionInfo(
 
 Status ExternalCameraDeviceSession::isStreamCombinationSupported(
         const StreamConfiguration& config, const std::vector<SupportedV4L2Format>& supportedFormats,
-        const ExternalCameraConfig& devCfg) {
+        const std::vector<::theseus::camera::StillSize>& stills, const ExternalCameraConfig& devCfg) {
     if (config.operationMode != StreamConfigurationMode::NORMAL_MODE) {
         ALOGE("%s: unsupported operation mode: %d", __FUNCTION__, config.operationMode);
         return Status::ILLEGAL_ARGUMENT;
@@ -1442,7 +1514,7 @@ Status ExternalCameraDeviceSession::isStreamCombinationSupported(
     int numStallStream = 0;
     for (const auto& stream : config.streams) {
         // Check if the format/width/height combo is supported
-        if (!isSupported(stream, supportedFormats, devCfg)) {
+        if (!isSupported(stream, supportedFormats, stills, devCfg)) {
             return Status::ILLEGAL_ARGUMENT;
         }
         if (stream.format == PixelFormat::BLOB) {
@@ -2505,6 +2577,82 @@ int ExternalCameraDeviceSession::OutputThread::createJpegLocked(
     return 0;
 }
 
+int ExternalCameraDeviceSession::OutputThread::createIspJpegLocked(
+        HalStreamBuffer& halBuf, const common::V1_0::helper::CameraMetadata& setting,
+        const std::vector<uint8_t>& ispJpeg) {
+    ATRACE_CALL();
+    auto parent = mParent.lock();
+    if (parent == nullptr) {
+        ALOGE("%s: session has been disconnected!", __FUNCTION__);
+        return 1;
+    }
+    // The image is the ISP's (its own quality); our EXIF with a thumbnail from the preview frame
+    // replaces the ISP's APP0/APP1.
+    int thumbQuality = 90;
+    Size thumbSize{0, 0};
+    camera_metadata_ro_entry entry = setting.find(ANDROID_JPEG_THUMBNAIL_QUALITY);
+    if (entry.count == 1) thumbQuality = entry.data.u8[0];
+    entry = setting.find(ANDROID_JPEG_THUMBNAIL_SIZE);
+    if (entry.count == 2) thumbSize = Size{entry.data.i32[0], entry.data.i32[1]};
+    const bool outputThumbnail = thumbSize.width != 0 && thumbSize.height != 0;
+
+    const ssize_t maxThumbCodeSize = 64 * 1024;
+    std::vector<uint8_t> thumbCode(outputThumbnail ? maxThumbCodeSize : 0);
+    size_t thumbCodeSize = 0;
+    if (outputThumbnail) {
+        YCbCrLayout yu12Thumb;
+        if (cropAndScaleThumbLocked(mYu12Frame, thumbSize, &yu12Thumb) != 0 ||
+            encodeJpegYU12(thumbSize, yu12Thumb, thumbQuality, 0, 0, &thumbCode[0],
+                           maxThumbCodeSize, thumbCodeSize) != 0) {
+            ALOGE("%s: thumbnail failed", __FUNCTION__);
+            return 1;
+        }
+    }
+
+    common::V1_0::helper::CameraMetadata meta(mCameraCharacteristics);
+    meta.append(setting);
+    std::unique_ptr<ExifUtils> utils(ExifUtils::create());
+    utils->initialize();
+    utils->setFromMetadata(meta, halBuf.width, halBuf.height);
+    utils->setMake(mExifMake);
+    utils->setModel(mExifModel);
+    if (!utils->generateApp1(outputThumbnail ? &thumbCode[0] : nullptr, thumbCodeSize)) {
+        ALOGE("%s: generating APP1 failed", __FUNCTION__);
+        return 1;
+    }
+    std::vector<uint8_t> out;
+    if (!::theseus::camera::jpegWithExif(ispJpeg.data(), ispJpeg.size(), utils->getApp1Buffer(),
+                                         utils->getApp1Length(), &out)) {
+        ALOGE("%s: the ISP JPEG (%zu bytes) is not a complete JPEG", __FUNCTION__, ispJpeg.size());
+        return 1;
+    }
+
+    const ssize_t maxJpegCodeSize =
+            mBlobBufferSize == 0 ? parent->getJpegBufferSize(halBuf.width, halBuf.height)
+                                 : mBlobBufferSize;
+    if (maxJpegCodeSize < 0 ||
+        out.size() + sizeof(CameraBlob) > static_cast<size_t>(maxJpegCodeSize)) {
+        ALOGE("%s: %zu bytes do not fit in the %zd byte BLOB buffer", __FUNCTION__, out.size(),
+              maxJpegCodeSize);
+        return 1;
+    }
+    void* bufPtr = sHandleImporter.lock(*(halBuf.bufPtr), static_cast<uint64_t>(halBuf.usage),
+                                        maxJpegCodeSize);
+    if (!bufPtr) {
+        ALOGE("%s: could not lock %zd bytes", __FUNCTION__, maxJpegCodeSize);
+        return 1;
+    }
+    memcpy(bufPtr, out.data(), out.size());
+    CameraBlob blob{CameraBlobId::JPEG, static_cast<int32_t>(out.size())};
+    memcpy(static_cast<uint8_t*>(bufPtr) + maxJpegCodeSize - sizeof(CameraBlob), &blob,
+           sizeof(CameraBlob));
+    int relFence = sHandleImporter.unlock(*(halBuf.bufPtr));
+    if (relFence >= 0) {
+        halBuf.acquireFence = relFence;
+    }
+    return 0;
+}
+
 void ExternalCameraDeviceSession::OutputThread::clearIntermediateBuffers() {
     std::lock_guard<std::mutex> lk(mBufferLock);
     mYu12Frame.reset();
@@ -2707,7 +2855,16 @@ bool ExternalCameraDeviceSession::OutputThread::threadLoop() {
         // Gralloc lockYCbCr the buffer
         switch (halBuf.format) {
             case PixelFormat::BLOB: {
-                int ret = createJpegLocked(halBuf, req->setting);
+                int ret = 1;
+                if (!req->ispJpeg.empty()) {
+                    ret = createIspJpegLocked(halBuf, req->setting, req->ispJpeg);
+                    if (ret != 0) {
+                        ALOGW("%s: ISP JPEG unusable, encoding the preview frame", __FUNCTION__);
+                    }
+                }
+                if (ret != 0) {
+                    ret = createJpegLocked(halBuf, req->setting);
+                }
 
                 if (ret != 0) {
                     lk.unlock();

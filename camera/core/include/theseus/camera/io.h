@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -27,6 +28,9 @@ class Io {
     // The device number of a character device node; 0, -ENOTTY (not a
     // character device) or -errno.
     virtual int charDevice(const std::string& path, uint32_t* major, uint32_t* minor) = 0;
+    // Maps a capture buffer read-only (MAP_SHARED): the address, or nullptr.
+    virtual const void* mmap(int fd, size_t length, uint32_t offset) = 0;
+    virtual int munmap(const void* addr, size_t length) = 0;
 };
 
 // The real system calls.

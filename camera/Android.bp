@@ -10,11 +10,14 @@ cc_library_static {
     name: "libtheseus_camera_core",
     vendor: true,
     srcs: [
+        "core/autofocus.cpp",
         "core/camera.cpp",
         "core/capture.cpp",
         "core/config.cpp",
         "core/io.cpp",
+        "core/jpeg.cpp",
         "core/media.cpp",
+        "core/still.cpp",
     ],
     export_include_dirs: ["core/include"],
     cflags: [
@@ -96,6 +99,7 @@ prebuilt_etc {
 
 // Runs the core on the phone without the HAL (userdebug/eng only):
 //   theseus_camtest /vendor/etc/theseus_camera.conf <id> <W>x<H> <frames> <out.yuyv> [af]
+//   theseus_camtest /vendor/etc/theseus_camera.conf <id> still <W>x<H> <out.jpg>
 cc_binary {
     name: "theseus_camtest",
     vendor: true,

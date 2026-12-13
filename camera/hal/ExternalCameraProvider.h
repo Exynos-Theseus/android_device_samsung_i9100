@@ -93,6 +93,8 @@ class ExternalCameraProvider : public BnCameraProvider {
     // Probes the cameras not present yet (read-only) and marks the ones found.  Returns the
     // device names that became present.  mLock held.
     std::vector<std::string> probeMissingLocked();
+    // The entry of camera <id>, or null.  mLock held.
+    const Entry* findLocked(int id) const;
     // Re-probes missing cameras every few seconds until all are present; new ones are reported
     // through the callback (only after getCameraIdList, so no camera is reported twice).
     void probeLoop();
@@ -100,6 +102,7 @@ class ExternalCameraProvider : public BnCameraProvider {
     Mutex mLock;
     std::shared_ptr<ICameraProviderCallback> mCallback = nullptr;
     std::vector<Entry> mCameras;  // never resized after the constructor
+    ::theseus::camera::Config mConfig;   // as read in the constructor (conflicts, costs)
     bool mListed = false;         // getCameraIdList has answered
 
     std::mutex mThreadLock;

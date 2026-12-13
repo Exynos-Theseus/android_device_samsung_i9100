@@ -12,6 +12,12 @@
  * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
  * See the License for the specific language governing permissions and
  * limitations under the License.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ * Copyright (C) 2026 Wilson Ying <wilson@exynos-theseus.org>
+ *
+ * Exynos Theseus: changed for the GT-I9100 built-in cameras (HalRequest
+ * carries the JPEG from the ISP's capture mode).
  */
 
 #ifndef HARDWARE_INTERFACES_CAMERA_DEVICE_DEFAULT_EXTERNALCAMERAUTILS_H_
@@ -217,6 +223,8 @@ struct HalRequest {
     std::shared_ptr<Frame> frameIn;
     nsecs_t shutterTs;
     std::vector<HalStreamBuffer> buffers;
+    // The JPEG from the sensor's capture mode for the BLOB buffer (empty: encode a preview frame).
+    std::vector<uint8_t> ispJpeg;
 };
 
 static const uint64_t BUFFER_ID_NO_BUFFER = 0;

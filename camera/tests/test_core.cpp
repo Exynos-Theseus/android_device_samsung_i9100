@@ -6,15 +6,20 @@
 
 #include <errno.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <fstream>
 #include <sstream>
 
 #include "fake_kernel.h"
+#include "jpeg_sample.h"
+#include "theseus/camera/autofocus.h"
 #include "theseus/camera/camera.h"
 #include "theseus/camera/capture.h"
 #include "theseus/camera/config.h"
+#include "theseus/camera/jpeg.h"
 #include "theseus/camera/media.h"
+#include "theseus/camera/still.h"
 
 using namespace theseus::camera;
 
@@ -415,6 +420,480 @@ static void testOtherSinkPad() {
     CHECK(k.logIndex("link 17:1->1:0 on") >= 0);
 }
 
+static int countLog(const fake::Kernel& k, const std::string& s) {
+    int n = 0;
+    for (const auto& l : k.log) n += l == s;
+    return n;
+}
+static const std::string kCtrlStart = "ctrl " + std::to_string(V4L2_CID_AUTO_FOCUS_START - V4L2_CID_CAMERA_CLASS_BASE);
+static const std::string kCtrlStop = "ctrl " + std::to_string(V4L2_CID_AUTO_FOCUS_STOP - V4L2_CID_CAMERA_CLASS_BASE);
+
+// android.control.afState for AF_MODE_AUTO / OFF (camera2 state machine) on the M-5MOLS model.
+static void testAutoFocusStates() {
+    Config c = shipped();
+    using S = AfState;
+    const AfMode A = AfMode::Auto;
+    const AfTrigger I = AfTrigger::Idle, St = AfTrigger::Start, Ca = AfTrigger::Cancel;
+    {
+        fake::Kernel k;
+        Camera cam(k, *c.find(0));
+        CHECK(cam.prepare() == 0);
+        AutoFocus af(&cam);
+        CHECK(af.update(A, I, 0) == S::Inactive);
+        CHECK(countLog(k, kCtrlStart) == 0);
+        // START: scanning; the sensor has not moved the lens yet (idle) and a "reached" left over
+        // from the previous scan is not believed until the sensor was busy or 300 ms passed.
+        k.afStatus = V4L2_AUTO_FOCUS_STATUS_REACHED;
+        CHECK(af.update(A, St, 1000) == S::ActiveScan);
+        CHECK(countLog(k, kCtrlStart) == 1 && af.scanning());
+        CHECK(af.update(A, I, 1100) == S::ActiveScan);
+        k.afStatus = V4L2_AUTO_FOCUS_STATUS_BUSY;
+        CHECK(af.update(A, I, 1150) == S::ActiveScan);
+        k.afStatus = V4L2_AUTO_FOCUS_STATUS_REACHED;
+        CHECK(af.update(A, I, 1200) == S::FocusedLocked);
+        CHECK(!af.scanning());
+        // Locked: whatever the sensor reports now, the state holds until a trigger.
+        k.afStatus = V4L2_AUTO_FOCUS_STATUS_IDLE;
+        CHECK(af.update(A, I, 1300) == S::FocusedLocked);
+        k.afStatus = V4L2_AUTO_FOCUS_STATUS_BUSY;
+        CHECK(af.update(A, I, 9000) == S::FocusedLocked);
+        CHECK(countLog(k, kCtrlStop) == 0);   // a finished scan is not stopped (lens stays)
+        // START while locked: a new scan.
+        k.afStatus = V4L2_AUTO_FOCUS_STATUS_IDLE;
+        CHECK(af.update(A, St, 10000) == S::ActiveScan);
+        CHECK(countLog(k, kCtrlStart) == 2 && countLog(k, kCtrlStop) == 0);
+        k.afStatus = V4L2_AUTO_FOCUS_STATUS_FAILED;
+        CHECK(af.update(A, I, 10100) == S::ActiveScan);      // not settled, no busy seen
+        CHECK(af.update(A, I, 10300) == S::NotFocusedLocked);  // settled
+        CHECK(af.update(A, I, 10400) == S::NotFocusedLocked);
+        // CANCEL from a locked state: inactive; nothing to stop.
+        CHECK(af.update(A, Ca, 10500) == S::Inactive);
+        CHECK(countLog(k, kCtrlStop) == 0);
+        CHECK(af.update(A, I, 10600) == S::Inactive);
+        // CANCEL during a scan stops the sensor's scan.
+        k.afStatus = V4L2_AUTO_FOCUS_STATUS_BUSY;
+        CHECK(af.update(A, St, 11000) == S::ActiveScan);
+        CHECK(af.update(A, Ca, 11050) == S::Inactive);
+        CHECK(countLog(k, kCtrlStop) == 1 && !af.scanning());
+        // START during a scan: stop, then start again.
+        CHECK(af.update(A, St, 12000) == S::ActiveScan);
+        CHECK(af.update(A, St, 12100) == S::ActiveScan);
+        CHECK(countLog(k, kCtrlStop) == 2 && countLog(k, kCtrlStart) == 5);
+        // A scan that stays busy is ended after 5 s and reported as not focused.
+        CHECK(af.update(A, I, 12100 + AutoFocus::kScanTimeoutMs - 1) == S::ActiveScan);
+        CHECK(af.update(A, I, 12100 + AutoFocus::kScanTimeoutMs) == S::NotFocusedLocked);
+        CHECK(countLog(k, kCtrlStop) == 3);
+        // ... and one that never leaves idle, too.
+        k.afStatus = V4L2_AUTO_FOCUS_STATUS_IDLE;
+        CHECK(af.update(A, St, 20000) == S::ActiveScan);
+        CHECK(af.update(A, I, 24999) == S::ActiveScan);
+        CHECK(af.update(A, I, 25000) == S::NotFocusedLocked);
+        CHECK(countLog(k, kCtrlStop) == 4);
+        // AF_MODE_OFF: inactive, a running scan is stopped, triggers are ignored.
+        k.afStatus = V4L2_AUTO_FOCUS_STATUS_BUSY;
+        CHECK(af.update(A, St, 30000) == S::ActiveScan);
+        int starts = countLog(k, kCtrlStart);
+        CHECK(af.update(AfMode::Off, I, 30100) == S::Inactive);
+        CHECK(countLog(k, kCtrlStop) == 5);
+        CHECK(af.update(AfMode::Off, St, 30200) == S::Inactive);
+        CHECK(countLog(k, kCtrlStart) == starts);
+        // reset() (session closing) stops a scan.
+        CHECK(af.update(A, St, 31000) == S::ActiveScan);
+        af.reset();
+        CHECK(af.state() == S::Inactive && countLog(k, kCtrlStop) == 6);
+        af.reset();   // nothing running: no second stop
+        CHECK(countLog(k, kCtrlStop) == 6);
+        // The sensor refuses to start (e.g. not streaming): not focused, nothing polled.
+        k.afStartError = -EBUSY;
+        CHECK(af.update(A, St, 32000) == S::NotFocusedLocked);
+        CHECK(!af.scanning());
+        k.afStartError = 0;
+        // The status cannot be read: treated as a failed scan once settled.
+        k.afStatusError = -EIO;
+        CHECK(af.update(A, St, 33000) == S::ActiveScan);
+        CHECK(af.update(A, I, 33300) == S::NotFocusedLocked);
+        k.afStatusError = 0;
+        // The time going backwards does not end a scan early.
+        k.afStatus = V4L2_AUTO_FOCUS_STATUS_BUSY;
+        CHECK(af.update(A, St, 40000) == S::ActiveScan);
+        CHECK(af.update(A, I, 100) == S::ActiveScan);
+    }
+    {
+        // Fixed focus (front): OFF is inactive; AUTO gets the AOSP fake lock; the sensor is never
+        // asked to focus.
+        fake::Kernel k;
+        k.afControls = false;
+        Camera cam(k, *c.find(1));
+        CHECK(cam.prepare() == 0);
+        AutoFocus af(&cam);
+        CHECK(af.update(AfMode::Off, St, 0) == S::Inactive);
+        CHECK(af.update(A, I, 10) == S::Inactive);
+        CHECK(af.update(A, St, 20) == S::FocusedLocked);
+        CHECK(af.update(A, I, 30) == S::FocusedLocked);
+        CHECK(af.update(A, Ca, 40) == S::Inactive);
+        CHECK(af.update(A, St, 50) == S::FocusedLocked);
+        CHECK(af.update(AfMode::Off, I, 60) == S::Inactive);
+        CHECK(countLog(k, kCtrlStart) == 0 && countLog(k, kCtrlStop) == 0);
+    }
+    {
+        AutoFocus af(nullptr);
+        CHECK(af.update(A, St, 0) == S::FocusedLocked);
+        af.reset();
+        CHECK(af.state() == S::Inactive);
+    }
+    // The enum values are the camera_metadata_tags.h ones the HAL writes into results.
+    CHECK(static_cast<int>(S::Inactive) == 0 && static_cast<int>(S::ActiveScan) == 3);
+    CHECK(static_cast<int>(S::FocusedLocked) == 4 && static_cast<int>(S::NotFocusedLocked) == 5);
+    CHECK(static_cast<int>(AfMode::Auto) == 1 && static_cast<int>(AfTrigger::Cancel) == 2);
+}
+
+// Resource cost and conflicts (cameras open at the same time), concurrent combinations.
+static void testConcurrency() {
+    Config c = shipped();
+    CHECK(c.find(0)->resourceCost == 100 && c.find(1)->resourceCost == 100);
+    CHECK(c.find(0)->conflicts == std::vector<int>{1} && c.find(1)->conflicts == std::vector<int>{0});
+    CHECK(concurrentCombinations(c).empty());
+
+    auto cam = [](int id, const std::string& extra) {
+        return "camera " + std::to_string(id) +
+               "\n media m\n video v\n pixel YUYV\n mode 640x480 sensor 640x480 fps 30\n" + extra +
+               "end\n";
+    };
+    auto parsed = [](const std::string& t, Config* out, std::string* e = nullptr) {
+        std::string err;
+        bool ok = parseConfig(t, out, &err);
+        if (e) *e = err;
+        return ok;
+    };
+    Config x;
+    std::string e;
+    // No conflict: the two can stream together, whatever the costs (with 100 each, cameraserver
+    // still lets only one app have them).
+    CHECK(parsed(cam(0, "") + cam(1, ""), &x) && x.find(0)->resourceCost == 100);
+    CHECK(x.find(0)->conflicts.empty());
+    CHECK(concurrentCombinations(x) == (std::vector<std::vector<int>>{{0, 1}}));
+    CHECK(parsed(cam(0, " cost 50\n") + cam(1, " cost 50\n"), &x));
+    CHECK(concurrentCombinations(x) == (std::vector<std::vector<int>>{{0, 1}}));
+    CHECK(parsed(cam(0, " cost 0\n") + cam(1, " cost 0\n"), &x));
+    CHECK(x.find(0)->resourceCost == 0 && concurrentCombinations(x).size() == 1);
+    // A conflict rules the pair out, whatever the costs.
+    CHECK(parsed(cam(0, " cost 50\n conflict 1\n") + cam(1, " cost 50\n conflict 0\n"), &x));
+    CHECK(concurrentCombinations(x).empty());
+    // Three cameras: 1 and 2 conflict; 0 goes with either, never all three.
+    CHECK(parsed(cam(0, " cost 40\n") + cam(1, " cost 30\n conflict 2\n") +
+                         cam(2, " cost 30\n conflict 1\n"),
+                 &x));
+    CHECK(concurrentCombinations(x) == (std::vector<std::vector<int>>{{0, 1}, {0, 2}}));
+    CHECK(parsed(cam(0, "") + cam(1, "") + cam(2, ""), &x));
+    CHECK(concurrentCombinations(x).size() == 4);   // three pairs and all three
+    CHECK(parsed(cam(0, ""), &x) && concurrentCombinations(x).empty());   // one camera
+
+    CHECK(!parsed(cam(0, " cost 101\n"), &x, &e) && e.find("cost") != std::string::npos);
+    CHECK(!parsed(cam(0, " cost -1\n"), &x));
+    CHECK(!parsed(cam(0, " cost\n"), &x));
+    CHECK(!parsed(cam(0, " conflict 0\n"), &x, &e) && e.find("itself") != std::string::npos);
+    CHECK(!parsed(cam(0, " conflict 1\n conflict 1\n") + cam(1, " conflict 0\n"), &x, &e) &&
+          e.find("duplicate") != std::string::npos);
+    CHECK(!parsed(cam(0, " conflict 2\n") + cam(1, ""), &x, &e) &&
+          e.find("unknown camera 2") != std::string::npos);
+    CHECK(!parsed(cam(0, " conflict 1\n") + cam(1, ""), &x, &e) &&
+          e.find("both ways") != std::string::npos);
+    CHECK(!parsed(cam(0, " conflict x\n"), &x));
+}
+
+using Bytes = std::vector<uint8_t>;
+static Bytes sample() { return Bytes(kSampleJpeg, kSampleJpeg + sizeof(kSampleJpeg)); }
+static Bytes segment(uint8_t marker, const Bytes& body) {
+    Bytes b{0xff, marker, static_cast<uint8_t>((body.size() + 2) >> 8),
+            static_cast<uint8_t>((body.size() + 2) & 0xff)};
+    b.insert(b.end(), body.begin(), body.end());
+    return b;
+}
+static Bytes cat(std::initializer_list<Bytes> parts) {
+    Bytes o;
+    for (const auto& p : parts) o.insert(o.end(), p.begin(), p.end());
+    return o;
+}
+static size_t findBytes(const Bytes& hay, const Bytes& needle) {
+    for (size_t i = 0; i + needle.size() <= hay.size(); ++i)
+        if (std::equal(needle.begin(), needle.end(), hay.begin() + static_cast<long>(i))) return i;
+    return std::string::npos;
+}
+static size_t sosOffset(const Bytes& j) { return findBytes(j, Bytes{0xff, 0xda}); }
+
+static void testJpeg() {
+    const Bytes s = sample();
+    const size_t L = s.size();
+    CHECK(jpegLength(s.data(), L) == L);
+    Bytes padded = s;
+    padded.resize(L + 4096, 0);   // the rest of the ISP buffer
+    CHECK(jpegLength(padded.data(), padded.size()) == L);
+    CHECK(jpegLength(s.data(), L - 1) == 0);   // EOI cut
+    CHECK(jpegLength(s.data(), L - 2) == 0);   // no EOI
+    CHECK(jpegLength(s.data(), 300) == 0);     // a segment runs past the end
+    CHECK(jpegLength(s.data() + 1, L - 1) == 0);
+    CHECK(jpegLength(nullptr, 100) == 0 && jpegLength(s.data(), 3) == 0);
+
+    // Synthetic streams: stuffing, restart markers and fill bytes do not end the scan.
+    const Bytes soi{0xff, 0xd8}, eoi{0xff, 0xd9};
+    const Bytes dqt = segment(0xdb, Bytes(5, 1));
+    const Bytes sos = segment(0xda, Bytes{1, 1, 0, 0, 0x3f, 0});
+    const Bytes scan{0x12, 0xff, 0x00, 0x34, 0xff, 0xd0, 0x56, 0xff, 0xff, 0xd1, 0x78, 0xff, 0x00};
+    Bytes j = cat({soi, dqt, sos, scan, eoi});
+    CHECK(jpegLength(j.data(), j.size()) == j.size());
+    // Fill bytes before a marker.
+    Bytes jf = cat({soi, Bytes{0xff}, dqt, sos, scan, eoi});
+    CHECK(jpegLength(jf.data(), jf.size()) == jf.size());
+    // Progressive: tables between scans, two scans.
+    const Bytes dht = segment(0xc4, Bytes(7, 2));
+    Bytes prog = cat({soi, segment(0xc2, Bytes(9, 3)), sos, scan, dht, sos, scan, eoi});
+    CHECK(jpegLength(prog.data(), prog.size()) == prog.size());
+    // Malformed.
+    Bytes noScan = cat({soi, dqt, eoi});
+    CHECK(jpegLength(noScan.data(), noScan.size()) == 0);
+    Bytes shortLen = cat({soi, Bytes{0xff, 0xdb, 0x00, 0x01}, sos, scan, eoi});
+    CHECK(jpegLength(shortLen.data(), shortLen.size()) == 0);
+    Bytes zeroMarker = cat({soi, Bytes{0xff, 0x00}, sos, scan, eoi});
+    CHECK(jpegLength(zeroMarker.data(), zeroMarker.size()) == 0);
+    Bytes secondSoi = cat({soi, soi, sos, scan, eoi});
+    CHECK(jpegLength(secondSoi.data(), secondSoi.size()) == 0);
+    // ff 00 and a second SOI are not segments, even with a plausible length after them.
+    Bytes zeroSeg = cat({soi, Bytes{0xff, 0x00, 0x00, 0x02}, sos, scan, eoi});
+    CHECK(jpegLength(zeroSeg.data(), zeroSeg.size()) == 0);
+    Bytes soiSeg = cat({soi, Bytes{0xff, 0xd8, 0x00, 0x02}, sos, scan, eoi});
+    CHECK(jpegLength(soiSeg.data(), soiSeg.size()) == 0);
+    Bytes unterminatedScan = cat({soi, sos, scan});
+    CHECK(jpegLength(unterminatedScan.data(), unterminatedScan.size()) == 0);
+
+    // An Exif APP1 whose thumbnail is a whole JPEG (with its own EOI): not the end of the image.
+    Bytes oldExif{'E', 'x', 'i', 'f', 0, 0, 'O', 'L', 'D'};
+    oldExif.insert(oldExif.end(), s.begin(), s.end());
+    Bytes withExif = cat({soi, segment(0xe1, oldExif), Bytes(s.begin() + 2, s.end())});
+    CHECK(jpegLength(withExif.data(), withExif.size()) == withExif.size());
+
+    // jpegFind: garbage first (with an SOI that does not start a valid stream), then the image.
+    Bytes buf(100, 0x55);
+    buf[10] = 0xff, buf[11] = 0xd8, buf[12] = 0xff, buf[13] = 0x00;
+    buf.insert(buf.end(), withExif.begin(), withExif.end());
+    buf.resize(buf.size() + 500, 0);
+    size_t off = 1, len = 1;
+    CHECK(jpegFind(buf.data(), buf.size(), &off, &len) && off == 100 && len == withExif.size());
+    CHECK(jpegFind(s.data(), L, &off, &len) && off == 0 && len == L);
+    Bytes none(4096, 0);
+    CHECK(!jpegFind(none.data(), none.size(), &off, &len));
+    CHECK(!jpegFind(s.data(), L - 2, &off, &len));
+    CHECK(!jpegFind(nullptr, 10, &off, &len));
+    // Many bad candidates: gives up after 16 instead of walking the whole buffer for each.
+    Bytes bad;
+    for (int i = 0; i < 20; ++i) bad.insert(bad.end(), {0xff, 0xd8, 0xff, 0x00});
+    bad.insert(bad.end(), s.begin(), s.end());
+    CHECK(!jpegFind(bad.data(), bad.size(), &off, &len));
+    Bytes fewBad;
+    for (int i = 0; i < 15; ++i) fewBad.insert(fewBad.end(), {0xff, 0xd8, 0xff, 0x00});
+    fewBad.insert(fewBad.end(), s.begin(), s.end());
+    CHECK(jpegFind(fewBad.data(), fewBad.size(), &off, &len) && off == 60 && len == L);
+
+    // jpegWithExif: our APP1 first, the ISP's APP0/APP1 gone, the rest (COM, tables, scan) kept.
+    const Bytes exif{'E', 'x', 'i', 'f', 0, 0, 'N', 'E', 'W'};
+    Bytes out{9};
+    CHECK(jpegWithExif(withExif.data(), withExif.size() + 300, exif.data(), exif.size(), &out));
+    CHECK(out.size() > 12 && out[0] == 0xff && out[1] == 0xd8 && out[2] == 0xff && out[3] == 0xe1);
+    CHECK(out[4] == 0 && out[5] == exif.size() + 2);
+    CHECK(std::equal(exif.begin(), exif.end(), out.begin() + 6));
+    CHECK(findBytes(out, Bytes{'O', 'L', 'D'}) == std::string::npos);
+    CHECK(findBytes(out, Bytes{'J', 'F', 'I', 'F'}) == std::string::npos);
+    CHECK(findBytes(out, Bytes{0xff, 0xfe}) != std::string::npos);   // COM kept
+    CHECK(jpegLength(out.data(), out.size()) == out.size());
+    // From the first scan to EOI: byte for byte the original.
+    CHECK(Bytes(out.begin() + static_cast<long>(sosOffset(out)), out.end()) ==
+          Bytes(s.begin() + static_cast<long>(sosOffset(s)), s.end()));
+    CHECK(out.size() == 6 + exif.size() + (L - 2 - 18));   // the sample's APP0 is 18 bytes
+    // No Exif: the ISP headers are only removed.
+    CHECK(jpegWithExif(s.data(), L, nullptr, 0, &out) && out.size() == L - 18);
+    CHECK(out[2] == 0xff && out[3] == 0xfe);
+    // Progressive: the tables between scans are kept.
+    CHECK(jpegWithExif(prog.data(), prog.size(), exif.data(), exif.size(), &out));
+    CHECK(out.size() == prog.size() + 4 + exif.size());
+    // Limits and errors leave out untouched.
+    Bytes big(65533, 1), tooBig(65534, 1);
+    CHECK(jpegWithExif(s.data(), L, big.data(), big.size(), &out) && out.size() == L - 18 + 65537);
+    Bytes keep{7};
+    out = keep;
+    CHECK(!jpegWithExif(s.data(), L, tooBig.data(), tooBig.size(), &out) && out == keep);
+    CHECK(!jpegWithExif(s.data(), L, nullptr, 4, &out) && out == keep);
+    CHECK(!jpegWithExif(s.data(), L - 2, exif.data(), exif.size(), &out) && out == keep);
+    CHECK(!jpegWithExif(s.data(), L, exif.data(), exif.size(), nullptr));
+}
+
+static void testStillConfig() {
+    Config c = shipped();
+    const CameraSpec* r = c.find(0);
+    const CameraSpec* f = c.find(1);
+    CHECK(r->stills.size() == 8 && r->stillPixelFormat == V4L2_PIX_FMT_JPEG);
+    CHECK(r->stillMbusCode == 0x4001 && mbusCodeFromString("JPEG_1X8") == 0x4001);
+    CHECK(r->stills[0].width == 3264 && r->stills[0].height == 2448);
+    CHECK(f->stills.empty() && f->stillPixelFormat == 0 && f->stillMbusCode == 0);
+    std::string base(kMinimal);
+    auto with = [&](const std::string& line) {
+        std::string t = base;
+        t.insert(t.find("end\n"), line + "\n");
+        return t;
+    };
+    CHECK(parses(with("still_pixel JPEG\n still 1280x960")));
+    CHECK(!parses(with("still_pixel JPEG\n still 640x480")));   // the mode's size
+    CHECK(!parses(with("still 640x480")));                 // no still_pixel
+    CHECK(!parses(with("still_pixel JPEG")));              // no still
+    CHECK(!parses(with("still_mbus JPEG_1X8")));           // no still
+    CHECK(!parses(with("still_pixel JPEG\n still 640x480\n still 640x480")));
+    // A still that is also a preview mode.
+    {
+        std::string err;
+        Config cc;
+        std::string t = with("still_pixel JPEG\n still 1280x960\n mode 1280x960 sensor 1280x960 fps 30");
+        CHECK(!parseConfig(t, &cc, &err) && err.find("is also a mode") != std::string::npos);
+    }
+    CHECK(!parses(with("still_pixel JPEG\n still 640")));
+    CHECK(!parses(with("still_pixel JPEG\n still 640x480 big")));
+    CHECK(!parses(with("still_pixel JPEG\n still 0x480")));
+    CHECK(!parses(with("still_pixel JPG\n still 640x480")));
+    CHECK(!parses(with("still_pixel JPEG\n still_mbus FOO\n still 640x480")));
+    // With fmt steps the still media bus code is needed.
+    CHECK(!parses(with("mbus 0x2007\n fmt A:0 sensor\n still_pixel JPEG\n still 1280x960")));
+    CHECK(parses(with("mbus 0x2007\n fmt A:0 sensor\n still_pixel JPEG\n still_mbus JPEG_1X8\n"
+                      " still 1280x960")));
+}
+
+static void testStillCapture() {
+    Config c = shipped();
+    const Bytes s = sample();
+    const CameraSpec& rear = *c.find(0);
+    for (bool mp : {true, false}) {
+        fake::Kernel k;
+        k.mplane = mp;
+        Camera cam(k, rear);
+        CHECK(cam.prepare() == 0);
+        Capture cap(k);
+        CHECK(cap.open(cam.videoPath()) == 0);
+        const auto& v = k.video["/dev/video1"];
+        k.stillData = s;
+        Bytes jpeg;
+        int on = k.streamOnCalls;
+        CHECK(captureStill(k, cam, cap, 3264, 2448, &jpeg) == 0);
+        CHECK(jpeg == s);
+        CHECK(k.streamOnCalls == on + 1 && k.lastReqbufs == 1);   // one buffer, as the ISP sends one
+        // Every pad in JPEG_1X8 at the still size.
+        for (auto pad : {std::make_pair(30u, 0), {17u, 0}, {17u, 1}, {1u, 0}}) {
+            const auto& pf = k.fmts[{pad.first, static_cast<uint16_t>(pad.second)}];
+            CHECK(pf.w == 3264 && pf.h == 2448 && pf.code == 0x4001);
+        }
+        // Stopped and freed, nothing left mapped.
+        CHECK(!v.streaming && v.nbuf == 0 && k.mapped == 0);
+        CHECK(k.logIndex("streamoff /dev/video1") >= 0);
+        // Preview again afterwards (the caller programs it).
+        CHECK(cam.configure(rear.modes[0]) == 0);
+        cap.close();
+        stream(k, cam, rear.modes[0], 2);
+
+        // The image not at the start of the buffer, and bytesused not covering it.
+        CHECK(cap.open(cam.videoPath()) == 0);
+        k.stillOffset = 4096;
+        k.stillBytesUsed = 10;
+        jpeg.clear();
+        CHECK(captureStill(k, cam, cap, 1600, 1200, &jpeg) == 0 && jpeg == s);
+        k.stillOffset = 0;
+        k.stillBytesUsed = 0;
+        // No complete JPEG in the buffer.
+        k.stillData = Bytes(s.begin(), s.end() - 2);
+        CHECK(captureStill(k, cam, cap, 1600, 1200, &jpeg) == -EBADMSG);
+        CHECK(!v.streaming && v.nbuf == 0 && k.mapped == 0);
+        k.stillData.clear();
+        CHECK(captureStill(k, cam, cap, 1600, 1200, &jpeg) == -EBADMSG);
+        k.stillData = s;
+        // The frame comes back with an error.
+        k.stillError = true;
+        CHECK(captureStill(k, cam, cap, 1600, 1200, &jpeg) == -EIO);
+        CHECK(!v.streaming && v.nbuf == 0 && k.mapped == 0);
+        k.stillError = false;
+        // No frame.
+        k.stalled = true;
+        CHECK(captureStill(k, cam, cap, 1600, 1200, &jpeg) == -ETIMEDOUT);
+        CHECK(k.lastPollTimeout == kStillTimeoutMs);
+        CHECK(!v.streaming && v.nbuf == 0 && k.mapped == 0);
+        k.stalled = false;
+        // The buffer cannot be mapped.
+        k.mmapFails = true;
+        CHECK(captureStill(k, cam, cap, 1600, 1200, &jpeg) == -ENOMEM);
+        CHECK(!v.streaming && v.nbuf == 0);
+        k.mmapFails = false;
+        // The driver sizes the buffer: 0 or more than 16 MiB is refused before any buffer.
+        k.jpegSizeImage = 0;
+        {
+            StreamFormat keep;
+            keep.sizeImage = 123;
+            CHECK(cap.setFormat(V4L2_PIX_FMT_JPEG, 1600, 1200, &keep) == -EINVAL);
+            CHECK(keep.sizeImage == 123);
+            k.jpegSizeImage = kMaxCompressedBytes + 1;
+            CHECK(cap.setFormat(V4L2_PIX_FMT_JPEG, 1600, 1200, &keep) == -EINVAL);
+            CHECK(keep.sizeImage == 123);
+            k.jpegSizeImage = 0;
+        }
+        on = k.streamOnCalls;
+        CHECK(captureStill(k, cam, cap, 1600, 1200, &jpeg) == -EINVAL);
+        k.jpegSizeImage = kMaxCompressedBytes + 1;
+        CHECK(captureStill(k, cam, cap, 1600, 1200, &jpeg) == -EINVAL);
+        k.jpegSizeImage = kMaxCompressedBytes;
+        CHECK(captureStill(k, cam, cap, 1600, 1200, &jpeg) == 0);
+        CHECK(k.streamOnCalls == on + 1);
+        k.jpegSizeImage = 5u << 20;
+        // Not a still size (a preview size, or not listed): refused without touching anything.
+        int before = k.ioctlCount;
+        CHECK(captureStill(k, cam, cap, 800, 600, &jpeg) == -EINVAL);
+        CHECK(captureStill(k, cam, cap, 3264, 2449, &jpeg) == -EINVAL);
+        CHECK(captureStill(k, cam, cap, 1600, 1200, nullptr) == -EINVAL);
+        CHECK(cam.configureStill(800, 600) == -EINVAL);
+        CHECK(k.ioctlCount == before);
+        // STREAMON fails (the ISP refuses): reported once, cleaned up, no retry.
+        k.streamOnError = -EINVAL;
+        on = k.streamOnCalls;
+        CHECK(captureStill(k, cam, cap, 1600, 1200, &jpeg) == -EINVAL);
+        CHECK(k.streamOnCalls == on + 1 && v.nbuf == 0 && k.mapped == 0);
+        k.streamOnError = 0;
+        cap.close();
+    }
+    {
+        // The driver picks another capture size: refused before STREAMON.
+        CameraSpec odd = rear;
+        odd.stills = {{3000, 2000}};
+        fake::Kernel k;
+        Camera cam(k, odd);
+        CHECK(cam.prepare() == 0);
+        Capture cap(k);
+        CHECK(cap.open(cam.videoPath()) == 0);
+        k.stillData = s;
+        Bytes jpeg;
+        CHECK(captureStill(k, cam, cap, 3000, 2000, &jpeg) == -EINVAL);
+        CHECK(k.streamOnCalls == 0 && jpeg.empty());
+    }
+    {
+        // Front camera: no stills from the sensor.
+        fake::Kernel k;
+        k.afControls = false;
+        Camera cam(k, *c.find(1));
+        CHECK(cam.prepare() == 0);
+        Capture cap(k);
+        CHECK(cap.open(cam.videoPath()) == 0);
+        Bytes jpeg;
+        CHECK(captureStill(k, cam, cap, 1600, 1200, &jpeg) == -EINVAL);
+        CHECK(cam.configureStill(1600, 1200) == -EINVAL);
+    }
+    {
+        // configureStill before prepare.
+        fake::Kernel k;
+        Camera cam(k, rear);
+        CHECK(cam.configureStill(3264, 2448) == -EBADF);
+    }
+}
+
 static void testFocus() {
     Config c = shipped();
     {
@@ -596,6 +1075,11 @@ int main(int argc, char** argv) {
     testRerouting();
     testOtherSinkPad();
     testFocus();
+    testAutoFocusStates();
+    testConcurrency();
+    testJpeg();
+    testStillConfig();
+    testStillCapture();
     testStreamOnFailure();
     testCaptureErrors();
     std::printf("camera core: %d checks, %d failed\n", gChecks, gFails);

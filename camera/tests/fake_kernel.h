@@ -54,6 +54,12 @@ class Kernel : public theseus::camera::Io {
     bool afControls = true;
     bool afStop = true;
     uint32_t afStatus = V4L2_AUTO_FOCUS_STATUS_IDLE;
+    // Still capture (M-5MOLS capture mode): JPEG_1X8 on the bus, V4L2_PIX_FMT_JPEG on the node,
+    // buffer size from the sensor's frame descriptor (fimc-capture.c fimc_get_sensor_frame_desc).
+    uint32_t jpegSizeImage = 5u << 20;
+    uint32_t lastReqbufs = 0;   // the last nonzero REQBUFS count
+    int afStartError = 0;    // S_CTRL AUTO_FOCUS_START answers this (e.g. -EBUSY)
+    int afStatusError = 0;   // G_CTRL AUTO_FOCUS_STATUS answers this
     int failIoctlAt = -1;       // the Nth ioctl (0-based) fails with -EIO
     // STREAMON fails like the FIMC when the sensor's s_stream fails: the
     // error, then -EBUSY for every later STREAMON (until reboot).
@@ -154,6 +160,39 @@ class Kernel : public theseus::camera::Io {
         return v->second.streaming && !v->second.queued.empty() && !stalled ? 1 : 0;
     }
     int lastPollTimeout = -2;
+
+    // ------------------------------------------------------------ mmap
+    // Buffer i of a node lives at offset i * stride (16 MiB for JPEG, 1 MiB otherwise).
+    static uint32_t bufStride(uint32_t fourcc) { return fourcc == V4L2_PIX_FMT_JPEG ? 0x1000000u : 0x100000u; }
+    std::map<std::pair<std::string, uint32_t>, std::vector<uint8_t>> mem;
+    int mapped = 0;
+    bool mmapFails = false;
+    const void* mmap(int fd, size_t length, uint32_t offset) override {
+        auto it = open_.find(fd);
+        if (mmapFails || it == open_.end()) return nullptr;
+        auto v = video.find(it->second);
+        if (v == video.end()) return nullptr;
+        uint32_t stride = bufStride(v->second.fourcc);
+        uint32_t index = offset / stride;
+        if (offset % stride != 0 || index >= v->second.nbuf || length > bufSize(v->second)) return nullptr;
+        auto& m = mem[{it->second, index}];
+        m.resize(bufSize(v->second));
+        ++mapped;
+        return m.data();
+    }
+    int munmap(const void*, size_t) override {
+        --mapped;
+        return 0;
+    }
+    uint32_t bufSize(const struct Video& v) const {
+        return v.fourcc == V4L2_PIX_FMT_JPEG ? jpegSizeImage : v.w * v.h * 2;
+    }
+    // What the ISP writes into a JPEG buffer: stillData at stillOffset, the rest 0; bytesused is
+    // stillBytesUsed (0: stillOffset + stillData.size()).
+    std::vector<uint8_t> stillData;
+    uint32_t stillOffset = 0;
+    uint32_t stillBytesUsed = 0;
+    bool stillError = false;   // the buffer comes back with V4L2_BUF_FLAG_ERROR
 
     int listDir(const std::string& dir, std::vector<std::string>* names) override {
         if (dir != "/dev") return -ENOENT;
@@ -289,7 +328,18 @@ class Kernel : public theseus::camera::Io {
             auto* f = static_cast<v4l2_subdev_format*>(arg);
             if (f->pad >= e.pads) return -EINVAL;
             PadFmt pf{f->format.width, f->format.height, f->format.code};
-            if (e.id == 30 && m5molsClamp) {
+            if (e.id == 30 && m5molsClamp && pf.code == 0x4001) {   // capture mode
+                // m5mols capture sizes (the kernel's capture table); nearest otherwise.
+                static const uint32_t cap[][2] = {
+                        {320, 240},   {400, 240},   {480, 360},   {640, 360},   {640, 480},
+                        {800, 480},   {1280, 720},  {1280, 960},  {1600, 1200}, {1920, 1080},
+                        {2048, 1152}, {2048, 1536}, {2560, 1440}, {2560, 1536}, {2560, 1920},
+                        {3264, 1836}, {3264, 1960}, {3264, 2448}};
+                bool found = false;
+                for (auto& c : cap)
+                    if (c[0] == pf.w && c[1] == pf.h) found = true;
+                if (!found) pf = {3264, 2448, pf.code};
+            } else if (e.id == 30 && m5molsClamp) {
                 static const uint32_t ok[][2] = {{640, 480}, {800, 600}, {1280, 720},
                                                  {1920, 1080}};
                 bool found = false;
@@ -353,6 +403,7 @@ class Kernel : public theseus::camera::Io {
         if (req == VIDIOC_S_CTRL) {
             auto* c = static_cast<v4l2_control*>(arg);
             if (!afControls) return -EINVAL;
+            if (c->id == V4L2_CID_AUTO_FOCUS_START && afStartError) return afStartError;
             ctrls[c->id] = c->value;
             log.push_back("ctrl " + std::to_string(c->id - V4L2_CID_CAMERA_CLASS_BASE));
             return 0;
@@ -360,6 +411,7 @@ class Kernel : public theseus::camera::Io {
         if (req == VIDIOC_G_CTRL) {
             auto* c = static_cast<v4l2_control*>(arg);
             if (!afControls || c->id != V4L2_CID_AUTO_FOCUS_STATUS) return -EINVAL;
+            if (afStatusError) return afStatusError;
             c->value = static_cast<int32_t>(afStatus);
             return 0;
         }
@@ -389,6 +441,22 @@ class Kernel : public theseus::camera::Io {
             if (v.nbuf) return -EBUSY;
             uint32_t w = mplane ? f->fmt.pix_mp.width : f->fmt.pix.width;
             uint32_t h = mplane ? f->fmt.pix_mp.height : f->fmt.pix.height;
+            uint32_t want = mplane ? f->fmt.pix_mp.pixelformat : f->fmt.pix.pixelformat;
+            if (want == V4L2_PIX_FMT_JPEG) {
+                // Transparent transfer: no scaling, the size is the sensor's frame descriptor.
+                v.fourcc = want;
+                v.w = w;
+                v.h = h;
+                if (mplane) {
+                    f->fmt.pix_mp.num_planes = 1;
+                    f->fmt.pix_mp.plane_fmt[0].bytesperline = 0;
+                    f->fmt.pix_mp.plane_fmt[0].sizeimage = jpegSizeImage;
+                } else {
+                    f->fmt.pix.bytesperline = 0;
+                    f->fmt.pix.sizeimage = jpegSizeImage;
+                }
+                return 0;
+            }
             v.fourcc = V4L2_PIX_FMT_YUYV;   // YU12/NV12 from a camera are refused
             v.w = w & ~15u;
             v.h = h & ~1u;
@@ -413,6 +481,7 @@ class Kernel : public theseus::camera::Io {
             auto* r = static_cast<v4l2_requestbuffers*>(arg);
             if (r->type != type() || r->memory != V4L2_MEMORY_MMAP) return -EINVAL;
             if (v.streaming) return -EBUSY;
+            if (r->count) lastReqbufs = r->count;
             v.nbuf = r->count;
             if (r->count == 0) r->count = reqbufsZeroAnswer;
             v.isQueued.assign(v.nbuf, false);
@@ -423,7 +492,8 @@ class Kernel : public theseus::camera::Io {
             auto* b = static_cast<v4l2_buffer*>(arg);
             if (b->type != type() || b->memory != V4L2_MEMORY_MMAP) return -EINVAL;
             if (mplane && (b->length < 1 || b->m.planes == nullptr)) return -EINVAL;
-            uint32_t size = v.w * v.h * 2;
+            uint32_t size = bufSize(v);
+            uint32_t used = size;
             if (req == VIDIOC_DQBUF) {
                 if (!v.streaming || v.queued.empty()) return -EIO;
                 b->index = v.queued.front();
@@ -433,19 +503,28 @@ class Kernel : public theseus::camera::Io {
                 b->flags = V4L2_BUF_FLAG_TIMESTAMP_MONOTONIC;
                 b->timestamp.tv_sec = static_cast<time_t>(v.frame);
                 b->timestamp.tv_usec = 5;
+                if (v.fourcc == V4L2_PIX_FMT_JPEG) {
+                    auto& m = mem[{p, b->index}];
+                    m.assign(size, 0);
+                    if (stillOffset + stillData.size() <= size)
+                        std::copy(stillData.begin(), stillData.end(), m.begin() + stillOffset);
+                    used = stillBytesUsed ? stillBytesUsed
+                                          : stillOffset + static_cast<uint32_t>(stillData.size());
+                    if (stillError) b->flags |= V4L2_BUF_FLAG_ERROR;
+                }
             } else if (b->index >= v.nbuf) {
                 return -EINVAL;
             }
-            uint32_t off = b->index * 0x100000u;
+            uint32_t off = b->index * bufStride(v.fourcc);
             if (mplane) {
                 b->length = 1;
                 b->m.planes[0].length = size;
                 b->m.planes[0].m.mem_offset = off;
-                b->m.planes[0].bytesused = req == VIDIOC_DQBUF ? size : 0;
+                b->m.planes[0].bytesused = req == VIDIOC_DQBUF ? used : 0;
             } else {
                 b->length = size;
                 b->m.offset = off;
-                b->bytesused = req == VIDIOC_DQBUF ? size : 0;
+                b->bytesused = req == VIDIOC_DQBUF ? used : 0;
             }
             if (req == VIDIOC_QBUF) {
                 if (v.isQueued[b->index]) return -EINVAL;
@@ -475,6 +554,8 @@ class Kernel : public theseus::camera::Io {
             if (sensor.w != c.w || sensor.h != c.h || sensor.code != c.code) return -EPIPE;
             if (c.w != fs.w || c.h != fs.h || c.code != fs.code) return -EPIPE;
             if (v.w != fs.w || v.h != fs.h) return -EPIPE;   // no FIMC scaling in this model
+            // JPEG only end to end: the FIMC cannot convert it to or from pixels.
+            if ((fs.code == 0x4001) != (v.fourcc == V4L2_PIX_FMT_JPEG)) return -EPIPE;
             v.streaming = true;
             log.push_back("streamon " + p);
             return 0;

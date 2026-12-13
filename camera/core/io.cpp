@@ -8,6 +8,7 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <sys/ioctl.h>
+#include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/sysmacros.h>
 #include <unistd.h>
@@ -41,6 +42,13 @@ class SystemIo final : public Io {
         return r < 0 ? -errno : 0;
     }
 
+    const void* mmap(int fd, size_t length, uint32_t offset) override {
+        void* p = ::mmap(nullptr, length, PROT_READ, MAP_SHARED, fd, static_cast<off_t>(offset));
+        return p == MAP_FAILED ? nullptr : p;
+    }
+    int munmap(const void* addr, size_t length) override {
+        return ::munmap(const_cast<void*>(addr), length) < 0 ? -errno : 0;
+    }
     int pollIn(int fd, int timeoutMs) override {
         struct pollfd p = {fd, POLLIN, 0};
         int r;
