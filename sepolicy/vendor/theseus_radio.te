@@ -71,10 +71,19 @@ allow kernel mnt_vendor_file:dir search;
 allow kernel theseus_modem_fw_file:dir search;
 allow kernel vendor_file:lnk_file read;
 
-# ---- with SELinux enforcing (not yet, see device.te): nobody else reads EFS or MODEM, nobody
-# writes them. Kept as comments until the build shows which base-policy domains already have
-# blanket block-device access (a conflicting neverallow breaks the build).
-# neverallow { domain -theseus_nvcopy } theseus_efs_block_device:blk_file { open read };
-# neverallow { domain -theseus_modemd } theseus_modem_block_device:blk_file { open read };
-# neverallow * { theseus_efs_block_device theseus_modem_block_device }:blk_file { write append };
-# neverallow { domain -theseus_modemd -theseus_nvcopy -theseus_rfsd } theseus_radio_data_file:file write;
+# ---- nobody else reads EFS or MODEM, nobody writes them, and only the two NV programs write the
+# working copy. Checked at build time whatever the SELinux mode.
+#
+# The exclusions are the base-policy domains that already have these permissions on every
+# dev_type block device or file_type file (LineageOS 24.0 system/sepolicy, 50f04a0); without
+# them the build fails on a conflicting allow:
+#   init        dev_type:blk_file r_file_perms (private/init.te, mounting) and write on
+#               file_type files (init.rc mkdir/chown/write)
+#   vendor_init write on file_type files, minus core/system/vendor files (private/vendor_init.te)
+#   recovery    { dev_type -apex_dm_device }:blk_file rw_file_perms (private/recovery.te, wipe)
+# getattr (shell, dumpstate, fsck, vold, ueventd, ...) and ueventd's create/relabel are not
+# covered. In the eMMC build ueventd still makes the nodes 0600 root and the kernel blocks erase.
+neverallow { domain -theseus_nvcopy -init -recovery } theseus_efs_block_device:blk_file { open read };
+neverallow { domain -theseus_modemd -init -recovery } theseus_modem_block_device:blk_file { open read };
+neverallow { domain -recovery } { theseus_efs_block_device theseus_modem_block_device }:blk_file { write append };
+neverallow { domain -theseus_nvcopy -theseus_rfsd -init -vendor_init } theseus_radio_data_file:file { write append };
