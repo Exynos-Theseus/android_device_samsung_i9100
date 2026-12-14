@@ -52,6 +52,17 @@
 #include <libyuv.h>
 #include <libyuv/convert.h>
 
+#ifndef ARRAY_SIZE
+#define ARRAY_SIZE(a) (sizeof(a) / sizeof((a)[0]))
+#endif
+#define UPDATE(md, tag, data, size)               \
+    do {                                          \
+        if ((md).update((tag), (data), (size))) { \
+            ALOGE("Update " #tag " failed!");     \
+            return BAD_VALUE;                     \
+        }                                         \
+    } while (0)
+
 namespace android {
 namespace hardware {
 namespace camera {
@@ -874,6 +885,7 @@ status_t ExternalCameraDeviceSession::initDefaultRequests() {
     }
     return OK;
 }
+
 
 status_t ExternalCameraDeviceSession::fillCaptureResult(common::V1_0::helper::CameraMetadata& md,
                                                         nsecs_t timestamp) {
