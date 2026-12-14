@@ -14,7 +14,8 @@ type theseus_modem_block_device, dev_type;
 type theseus_modem_fmt_device, dev_type;
 type theseus_modem_rfs_device, dev_type;
 type sysfs_theseus_modem, sysfs_type, fs_type;
-type theseus_modem_fw_file, file_type;
+# in /dev (tmpfs): every type there must be a dev_type (system/sepolicy TestDevTypeViolations)
+type theseus_modem_fw_file, dev_type, file_type;
 type theseus_radio_data_file, file_type, data_file_type;
 vendor_internal_prop(vendor_theseus_modem_prop)
 
@@ -31,7 +32,6 @@ r_dir_file(theseus_modemd, sysfs)
 allow theseus_modemd sysfs_theseus_modem:file rw_file_perms;
 allow theseus_modemd theseus_modem_fw_file:dir rw_dir_perms;
 allow theseus_modemd theseus_modem_fw_file:file create_file_perms;
-allow theseus_modemd mnt_vendor_file:dir search;
 allow theseus_modemd theseus_radio_data_file:dir r_dir_perms;
 allow theseus_modemd theseus_radio_data_file:file { r_file_perms setattr };
 allow theseus_modemd vendor_data_file:dir search;
@@ -67,7 +67,6 @@ get_prop(hal_radio_default, vendor_theseus_modem_prop)
 
 # ---- the kernel loads the staged image (request_firmware, through the /vendor/firmware link)
 allow kernel theseus_modem_fw_file:file r_file_perms;
-allow kernel mnt_vendor_file:dir search;
 allow kernel theseus_modem_fw_file:dir search;
 allow kernel vendor_file:lnk_file read;
 

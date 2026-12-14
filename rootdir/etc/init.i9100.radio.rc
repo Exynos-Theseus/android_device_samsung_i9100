@@ -8,8 +8,10 @@
 # EFS is never mounted; no NV is written anywhere but /data/vendor/radio.
 
 on init
-    # the staged modem image (tmpfs); /vendor/firmware/samsung/i9100/modem.bin links here
-    mkdir /mnt/vendor/theseus_modem 0700 root root
+    # the staged modem image (in /dev, tmpfs); /vendor/firmware/samsung/i9100/modem.bin links here.
+    # Not /mnt/vendor: the kernel follows the link to load it, and the platform policy forbids
+    # coredomain (the kernel included) any access to mnt_vendor_file (system/sepolicy domain.te)
+    mkdir /dev/theseus_modem 0700 root root
 
 on post-fs-data
     # the NV working copy and its .prev; only the radio user (RFS service) writes here
