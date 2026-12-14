@@ -16,6 +16,10 @@ on init
 on post-fs-data
     # the NV working copy and its .prev; only the radio user (RFS service) writes here
     mkdir /data/vendor/radio 0770 radio radio
+    # theseus_modemd (no CAP_DAC_OVERRIDE) reads the copy as group radio; copies made before
+    # nvcopy and the RFS service created them 0640 were 0600 (fails only if there is none yet)
+    chmod 0640 /data/vendor/radio/nv_data.bin
+    chmod 0640 /data/vendor/radio/nv_data.bin.prev
     start vendor.theseus_modemd
 
 service vendor.theseus_modemd /vendor/bin/theseus_modemd -c /vendor/etc/theseus/modem-i9100.conf
@@ -24,6 +28,8 @@ service vendor.theseus_modemd /vendor/bin/theseus_modemd -c /vendor/etc/theseus/
     group root radio
     # SYS_ADMIN: BLKROSET on EFS and MODEM; CHOWN: the new working copy belongs to radio
     capabilities SYS_ADMIN CHOWN
+    # its few messages (no identifiers, no NV) go to the kernel log: init drops stderr otherwise
+    stdio_to_kmsg
     disabled
     # it exits only when it must not go on (state "stopped" or "failed"): do not restart it
     oneshot

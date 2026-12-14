@@ -140,10 +140,12 @@ PRODUCT_COPY_FILES += \
 # ---------------------------------------------------------------- camera
 # Rear M-5MOLS and front S5K5BAF through the exynos4-is media device (camera/: the AOSP external
 # camera HAL adapted to the built-in cameras, provider "internal/0")
+# Aperture: LineageOS's camera app (the product configuration this device inherits does not add one)
 PRODUCT_PACKAGES += \
     android.hardware.camera.provider-theseus-service \
     theseus_camera.conf \
-    theseus_camera_hal.xml
+    theseus_camera_hal.xml \
+    Aperture
 PRODUCT_PACKAGES_DEBUG += \
     theseus_camtest
 PRODUCT_COPY_FILES += \
