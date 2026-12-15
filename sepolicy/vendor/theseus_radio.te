@@ -29,7 +29,14 @@ allow theseus_modemd theseus_modem_block_device:blk_file { open read getattr ioc
 allowxperm theseus_modemd theseus_modem_block_device:blk_file ioctl { BLKGETSIZE64 BLKROSET BLKROGET };
 allow theseus_modemd vendor_file:dir r_dir_perms;
 r_dir_file(theseus_modemd, sysfs)
+allow theseus_modemd sysfs_theseus_modem:dir r_dir_perms;
 allow theseus_modemd sysfs_theseus_modem:file rw_file_perms;
+# the MODEM partition by its GPT name: /sys/dev/block/<major>:<minor>/uevent, then /dev/block
+r_dir_file(theseus_modemd, sysfs_theseus_emmc)
+allow theseus_modemd block_device:dir search;
+# stdio_to_kmsg: init opens /dev/kmsg_debug, the service writes to it (isatty() asks TCGETS)
+allow theseus_modemd kmsg_debug_device:chr_file { write append getattr ioctl };
+allowxperm theseus_modemd kmsg_debug_device:chr_file ioctl TCGETS;
 allow theseus_modemd theseus_modem_fw_file:dir rw_dir_perms;
 allow theseus_modemd theseus_modem_fw_file:file create_file_perms;
 allow theseus_modemd theseus_radio_data_file:dir r_dir_perms;
@@ -46,9 +53,13 @@ allow theseus_nvcopy self:global_capability_class_set sys_admin;
 allow theseus_nvcopy theseus_efs_block_device:blk_file { open read getattr ioctl };
 allowxperm theseus_nvcopy theseus_efs_block_device:blk_file ioctl { BLKGETSIZE64 BLKROSET BLKROGET };
 r_dir_file(theseus_nvcopy, sysfs)
+# the EFS partition by its GPT name, as theseus_modemd does for MODEM
+r_dir_file(theseus_nvcopy, sysfs_theseus_emmc)
+allow theseus_nvcopy block_device:dir search;
 allow theseus_nvcopy vendor_data_file:dir search;
 allow theseus_nvcopy theseus_radio_data_file:dir rw_dir_perms;
-allow theseus_nvcopy theseus_radio_data_file:file create_file_perms;
+# the copy is written to a temporary name and linked into place (never replaces one)
+allow theseus_nvcopy theseus_radio_data_file:file { create_file_perms link };
 allow theseus_nvcopy theseus_modemd:fd use;
 
 # ---- theseus_rfsd
@@ -59,7 +70,8 @@ init_daemon_domain(theseus_rfsd)
 allow theseus_rfsd theseus_modem_rfs_device:chr_file rw_file_perms;
 allow theseus_rfsd vendor_data_file:dir search;
 allow theseus_rfsd theseus_radio_data_file:dir rw_dir_perms;
-allow theseus_rfsd theseus_radio_data_file:file create_file_perms;
+# nv_data.bin.prev is a hard link to the previous copy
+allow theseus_rfsd theseus_radio_data_file:file { create_file_perms link };
 
 # ---- the radio HAL
 allow hal_radio_default theseus_modem_fmt_device:chr_file rw_file_perms;
