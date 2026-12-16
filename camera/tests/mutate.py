@@ -79,6 +79,9 @@ MUTATIONS = [
     ("core/autofocus.cpp", "            if (settled) {\n                mState = AfState::NotFocusedLocked;", "            if (true) {\n                mState = AfState::NotFocusedLocked;"),
     ("core/autofocus.cpp", "if (elapsed >= kScanTimeoutMs) {", "if (false) {"),
     ("core/include/theseus/camera/autofocus.h", "static constexpr uint64_t kScanTimeoutMs = 5000;", "static constexpr uint64_t kScanTimeoutMs = 50000;"),
+    # fixed fps range
+    ("core/config.cpp", "if (!held) return fail(\"fixed_fps is not the fps of any mode\");", ""),
+    ("core/config.cpp", "|| cur.fixedFps == 0) return fail(\"bad fixed_fps\");", ") return fail(\"bad fixed_fps\");"),
     # resource cost, conflicts
     ("core/config.cpp", "if (!parseUint(v, 100, &cur.resourceCost)) return fail", "if (!parseUint(v, 1000, &cur.resourceCost)) return fail"),
     ("core/config.cpp", "if (c == static_cast<int>(id)) return fail(\"duplicate conflict\");", ""),

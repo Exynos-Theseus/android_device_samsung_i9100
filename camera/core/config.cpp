@@ -16,6 +16,9 @@
 //   compose <entity:pad> sensor|output    VIDIOC_SUBDEV_S_SELECTION (compose target)
 //   crop <entity:pad> sensor|output       VIDIOC_SUBDEV_S_SELECTION (crop target)
 //   mode <W>x<H> sensor <W>x<H> fps <N>
+//   fixed_fps <N>               also offer the fixed range [N,N] (android.control.
+//                               aeAvailableTargetFpsRanges); N is the fps of a mode the
+//                               pipeline really holds (measured on the phone)
 //   still <W>x<H>               still capture size (compressed frames from the sensor); repeatable
 //   still_pixel <fourcc>        pixel format on the video node for stills (JPEG)
 //   still_mbus <code>           media bus code for "fmt" steps in still capture (JPEG_1X8)
@@ -176,6 +179,11 @@ bool parseConfig(const std::string& text, Config* out, std::string* error) {
                                     std::to_string(st.height) + " is also a mode");
             if (!cur.focus.empty() && cur.minFocusDistance <= 0.f)
                 return fail("focus without min_focus");
+            if (cur.fixedFps != 0) {
+                bool held = false;
+                for (const auto& m : cur.modes) held = held || m.fps == cur.fixedFps;
+                if (!held) return fail("fixed_fps is not the fps of any mode");
+            }
             cfg.cameras.push_back(cur);
             inCamera = false;
             continue;
@@ -251,6 +259,8 @@ bool parseConfig(const std::string& text, Config* out, std::string* error) {
         } else if (key == "mbus") {
             cur.mbusCode = mbusCodeFromString(v);
             if (cur.mbusCode == 0) return fail("unknown mbus code");
+        } else if (key == "fixed_fps") {
+            if (!parseUint(v, 240, &cur.fixedFps) || cur.fixedFps == 0) return fail("bad fixed_fps");
         } else if (key == "cost") {
             if (!parseUint(v, 100, &cur.resourceCost)) return fail("cost must be 0..100");
         } else if (key == "conflict") {

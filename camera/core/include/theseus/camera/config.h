@@ -61,6 +61,7 @@ struct CameraSpec {
     std::vector<std::pair<PadRef, PadRef>> links;   // source, sink
     std::vector<Step> steps;
     std::vector<Mode> modes;
+    uint32_t fixedFps = 0;          // also offer the fixed fps range [N,N] (0 = none)
     std::vector<StillSize> stills;  // still capture sizes ("" = stills come from preview frames)
     uint32_t stillPixelFormat = 0;  // V4L2 fourcc on the video node for stills (JPEG)
     uint32_t stillMbusCode = 0;     // media bus code for "fmt" steps in still capture

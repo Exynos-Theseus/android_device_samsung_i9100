@@ -834,6 +834,13 @@ status_t ExternalCameraDevice::calculateMinFps(
         fpsRanges.push_back(framerate / 2);
         fpsRanges.push_back(framerate);
     }
+    // A fixed range for a rate the pipeline holds (theseus_camera.conf fixed_fps).  Recording apps
+    // offer only fixed ranges as video frame rates (Aperture: 24/30/60/120, and with none of them
+    // it fails to switch to video).
+    if (mSpec.fixedFps != 0 && framerates.count(static_cast<int32_t>(mSpec.fixedFps)) != 0) {
+        fpsRanges.push_back(static_cast<int32_t>(mSpec.fixedFps));
+        fpsRanges.push_back(static_cast<int32_t>(mSpec.fixedFps));
+    }
     minFps /= 2;
     int64_t maxFrameDuration = 1000000000LL / minFps;
 

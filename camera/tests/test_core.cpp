@@ -69,6 +69,8 @@ static void testConfig() {
     CHECK(r->modes.size() == 4 && f->modes.size() == 3);
     CHECK(r->focus == "M5MOLS" && f->focus.empty());
     CHECK(r->minFocusDistance == 10.f);
+    // Only the rear camera holds a fixed rate (the front runs at 10-15 fps).
+    CHECK(r->fixedFps == 30 && f->fixedFps == 0);
     CHECK(r->model == "GT-I9100 rear (M-5MOLS)");
     CHECK(f->steps.size() == 4 && f->steps[0].kind == Step::Kind::Compose);
     CHECK(f->steps[1].kind == Step::Kind::Crop && f->steps[1].pad.pad == 1);
@@ -111,6 +113,11 @@ static void testConfig() {
     CHECK(!parses(with("mode 320x240 sensor 640x480 fps 241")));
     CHECK(!parses(with("mode 320x240 sensor 640x480 rate 30")));
     CHECK(parses(with("mode 320x240 sensor 640x480 fps 240")));
+    CHECK(parses(with("fixed_fps 30")));                 // the fps of the 640x480 mode
+    CHECK(!parses(with("fixed_fps 15")));                // no mode runs at 15 fps
+    CHECK(!parses(with("fixed_fps 0")));
+    CHECK(!parses(with("fixed_fps 241")));
+    CHECK(!parses(with("fixed_fps x")));
     CHECK(!parses(with("focus M")));                     // without min_focus
     CHECK(parses(with("focus M\n min_focus 5.5")));
     CHECK(!parses(with("min_focus 0")));
