@@ -61,6 +61,9 @@ allow theseus_nvcopy theseus_radio_data_file:dir rw_dir_perms;
 # the copy is written to a temporary name and linked into place (never replaces one)
 allow theseus_nvcopy theseus_radio_data_file:file { create_file_perms link };
 allow theseus_nvcopy theseus_modemd:fd use;
+# it inherits theseus_modemd's stdio_to_kmsg descriptors
+allow theseus_nvcopy kmsg_debug_device:chr_file { write append getattr ioctl };
+allowxperm theseus_nvcopy kmsg_debug_device:chr_file ioctl TCGETS;
 
 # ---- theseus_rfsd
 type theseus_rfsd, domain;
@@ -72,6 +75,9 @@ allow theseus_rfsd vendor_data_file:dir search;
 allow theseus_rfsd theseus_radio_data_file:dir rw_dir_perms;
 # nv_data.bin.prev is a hard link to the previous copy
 allow theseus_rfsd theseus_radio_data_file:file { create_file_perms link };
+# stdio_to_kmsg (refused requests)
+allow theseus_rfsd kmsg_debug_device:chr_file { write append getattr ioctl };
+allowxperm theseus_rfsd kmsg_debug_device:chr_file ioctl TCGETS;
 
 # ---- the radio HAL
 allow hal_radio_default theseus_modem_fmt_device:chr_file rw_file_perms;

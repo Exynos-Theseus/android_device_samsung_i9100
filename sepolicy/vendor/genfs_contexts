@@ -1,5 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright (C) 2026 Wilson Ying <wilson@exynos-theseus.org>
 #
-# The modem driver's attributes: nv_data, control, state (theseus_radio.te)
-genfscon sysfs /devices/platform/modem u:object_r:sysfs_theseus_modem:s0
+# The modem driver's attributes: nv_data, control, state (theseus_radio.te). Only these
+# three files: the rest of the device (the wwan0 directories, the rmnetN data links under
+# them) stays ordinary sysfs, so that netd can reach the links' attributes (mtu).
+genfscon sysfs /devices/platform/modem/nv_data u:object_r:sysfs_theseus_modem:s0
+genfscon sysfs /devices/platform/modem/control u:object_r:sysfs_theseus_modem:s0
+genfscon sysfs /devices/platform/modem/state u:object_r:sysfs_theseus_modem:s0

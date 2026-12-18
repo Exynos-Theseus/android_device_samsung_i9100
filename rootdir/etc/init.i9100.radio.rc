@@ -39,6 +39,8 @@ service vendor.theseus_rfsd /vendor/bin/theseus_rfsd -d /data/vendor/radio
     user radio
     group radio
     capabilities
+    # refused requests are reported on stderr (file and offset, never NV data): keep them
+    stdio_to_kmsg
     disabled
 
 on property:vendor.theseus.modem.state=online
